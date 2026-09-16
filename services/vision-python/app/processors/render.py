@@ -10,7 +10,40 @@ from pathlib import Path
 from typing import Any
 
 from .exports import _raster
+from .room_shell import room_shell_bytes
 from ..storage import get_bytes, put_bytes
+
+
+
+def _default_walkthrough_path(model: dict[str, Any]) -> list[dict[str, Any]]:
+    """Create a bounded room-to-room camera path from the canonical model.
+
+    Canonical floor points are [x,z] in the browser. The generated GLB is Z-up,
+    therefore Blender receives x/y on the floor and z as eye height.
+    """
+    rooms = model.get('rooms') if isinstance(model.get('rooms'), list) else []
+    centres: list[tuple[float, float]] = []
+    for room in rooms:
+        if not isinstance(room, dict):
+            continue
+        polygon = room.get('floorPolygon') if isinstance(room.get('floorPolygon'), list) else []
+        points = [p for p in polygon if isinstance(p, list) and len(p) >= 2]
+        if not points:
+            continue
+        centres.append((sum(float(p[0]) for p in points) / len(points), sum(float(p[1]) for p in points) / len(points)))
+    if not centres:
+        return []
+    if len(centres) == 1:
+        x, y = centres[0]
+        centres.append((x + .55, y))
+    path: list[dict[str, Any]] = []
+    for index, (x, y) in enumerate(centres):
+        tx, ty = centres[min(index + 1, len(centres) - 1)]
+        if index == len(centres) - 1:
+            px, py = centres[max(0, index - 1)]
+            tx, ty = x + (x - px), y + (y - py)
+        path.append({'x': x, 'y': y, 'z': 1.62, 'target': [tx, ty, 1.45]})
+    return path
 
 
 def _blender_script(input_glb: str, output_path: str, settings_path: str) -> str:
@@ -74,16 +107,26 @@ else:
 def render_scene(payload: dict[str, Any]) -> dict[str, Any]:
     output_bucket=str(payload['outputBucket']); output_key=str(payload['outputKey'])
     model=payload.get('model') if isinstance(payload.get('model'),dict) else {}
-    settings=payload.get('settings') if isinstance(payload.get('settings'),dict) else {}
+    settings=dict(payload.get('settings')) if isinstance(payload.get('settings'),dict) else {}
     render_mode=str(settings.get('renderMode','STILL')).upper()
+    if render_mode == 'WALKTHROUGH' and not settings.get('path'):
+        path = _default_walkthrough_path(model)
+        if path:
+            settings['path'] = path
     blender=shutil.which(str(payload.get('blenderExecutable') or os.getenv('BLENDER_EXECUTABLE','blender')))
     source=payload.get('sourceGlb') if isinstance(payload.get('sourceGlb'),dict) else None
     mime='video/mp4' if render_mode=='WALKTHROUGH' else 'image/png'
     data: bytes; mode='FLOORPLAN_FALLBACK'
-    if blender and source and source.get('bucket') and source.get('objectKey'):
+    can_build_model = isinstance(model.get('rooms'), list) and bool(model.get('rooms'))
+    has_source = bool(source and source.get('bucket') and source.get('objectKey'))
+    if blender and (has_source or can_build_model):
         with tempfile.TemporaryDirectory(prefix='pt360-render-') as tmp:
             tmp_path=Path(tmp); glb=tmp_path/'scene.glb'; out=tmp_path/('walkthrough.mp4' if render_mode=='WALKTHROUGH' else 'render.png'); settings_file=tmp_path/'settings.json'; script=tmp_path/'render.py'
-            glb.write_bytes(get_bytes(str(source['bucket']),str(source['objectKey'])))
+            if has_source:
+                glb.write_bytes(get_bytes(str(source['bucket']),str(source['objectKey'])))
+            else:
+                generated, _, _ = room_shell_bytes(model)
+                glb.write_bytes(generated)
             settings_file.write_text(json.dumps(settings)); script.write_text(_blender_script(str(glb),str(out),str(settings_file)))
             proc=subprocess.run([blender,'--background','--python',str(script)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=int(settings.get('timeoutSeconds',900)))
             if proc.returncode==0 and out.exists():

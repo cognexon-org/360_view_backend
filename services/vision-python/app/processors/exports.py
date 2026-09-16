@@ -65,12 +65,15 @@ def _schedule_rows(model: dict[str, Any], schedule: str) -> list[list[Any]]:
             area=0.0
             if len(polygon)>=3:
                 area=abs(sum(float(polygon[i][0])*float(polygon[(i+1)%len(polygon)][1])-float(polygon[(i+1)%len(polygon)][0])*float(polygon[i][1]) for i in range(len(polygon)))/2)
-            floor_material=room.get('floorMaterial') or 'Floor finish'
+            floor_surface=room.get('floorSurface') if isinstance(room.get('floorSurface'),dict) else {}
+            floor_material=floor_surface.get('name') or floor_surface.get('color') or room.get('floorMaterial') or room.get('floorId') or 'Floor finish'
             rows.append([room.get('name'),'FLOOR',room.get('id'),floor_material,None,round(area,3),'m2',None,None,None,verification])
             for wall in room.get('walls') or []:
                 length=math.dist(wall.get('start',[0,0]),wall.get('end',[0,0])); wall_area=length*float(wall.get('heightM') or room.get('heightM') or 0)
                 price=wall.get('costPerM2'); subtotal=round(wall_area*float(price),2) if price is not None else None
-                rows.append([room.get('name'),'WALL_FINISH',wall.get('id'),wall.get('material'),wall.get('sku'),round(wall_area,3),'m2',price,wall.get('currency'),subtotal,verification])
+                surface=wall.get('surface') if isinstance(wall.get('surface'),dict) else {}
+                wall_finish=surface.get('name') or surface.get('color') or wall.get('material')
+                rows.append([room.get('name'),'WALL_FINISH',wall.get('id'),wall_finish,wall.get('sku'),round(wall_area,3),'m2',price,wall.get('currency'),subtotal,verification])
             for obj in room.get('objects') or []:
                 price=obj.get('price'); rows.append([room.get('name'),'PRODUCT',obj.get('id'),obj.get('name') or obj.get('type'),obj.get('sku'),1,'each',price,obj.get('currency'),price,verification])
         return rows
@@ -86,7 +89,9 @@ def _schedule_rows(model: dict[str, Any], schedule: str) -> list[list[Any]]:
         for room in _rooms(model):
             for wall in room.get('walls') or []:
                 length=math.dist(wall.get('start',[0,0]),wall.get('end',[0,0])); area=length*float(wall.get('heightM') or room.get('heightM') or 0)
-                rows.append([room.get('name'),'WALL',wall.get('id'),wall.get('material'),round(area,3),'m2',wall.get('supplier'),wall.get('sku')])
+                surface=wall.get('surface') if isinstance(wall.get('surface'),dict) else {}
+                finish=surface.get('name') or surface.get('color') or wall.get('material')
+                rows.append([room.get('name'),'WALL',wall.get('id'),finish,round(area,3),'m2',wall.get('supplier'),wall.get('sku')])
             for obj in room.get('objects') or []:
                 rows.append([room.get('name'),'OBJECT',obj.get('id'),obj.get('material'),1,'each',obj.get('supplier'),obj.get('sku')])
         return rows

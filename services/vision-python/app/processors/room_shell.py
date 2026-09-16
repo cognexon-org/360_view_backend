@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
-from math import atan2, hypot
+from math import atan2, cos, hypot, sin
 from typing import Any
 
 import numpy as np
@@ -29,8 +29,48 @@ def _point_on_wall(start: tuple[float, float], end: tuple[float, float], distanc
     sx, sy = start
     ex, ey = end
     length = hypot(ex - sx, ey - sy)
-    ratio = distance / length
+    ratio = distance / max(length, 1e-9)
     return sx + (ex - sx) * ratio, sy + (ey - sy) * ratio
+
+
+def _colour(value: Any, fallback: tuple[int, int, int] = (232, 228, 220)) -> tuple[int, int, int, int]:
+    text = str(value or '').strip().lower()
+    if text.startswith('#') and len(text) in {4, 7}:
+        try:
+            if len(text) == 4:
+                text = '#' + ''.join(ch * 2 for ch in text[1:])
+            return int(text[1:3], 16), int(text[3:5], 16), int(text[5:7], 16), 255
+        except ValueError:
+            pass
+    palette = {
+        'sage': (191, 202, 187), 'terracotta': (201, 128, 91), 'charcoal': (61, 68, 73),
+        'walnut': (125, 85, 53), 'oak': (184, 137, 90), 'sand': (210, 185, 153),
+        'blue': (72, 100, 122), 'marble': (240, 238, 232), 'white': (238, 234, 226),
+        'concrete': (185, 177, 166), 'carpet': (185, 165, 142),
+    }
+    for key, rgb in palette.items():
+        if key in text:
+            return *rgb, 255
+    return *fallback, 255
+
+
+def _surface_colour(surface: Any, fallback_name: Any, fallback=(232, 228, 220)) -> tuple[int, int, int, int]:
+    if isinstance(surface, dict):
+        return _colour(surface.get('color') or surface.get('name') or fallback_name, fallback)
+    return _colour(fallback_name, fallback)
+
+
+def _paint(mesh: trimesh.Trimesh, rgba: tuple[int, int, int, int], roughness: float = 0.85, metallic: float = 0.0) -> None:
+    # PBR material survives GLB export and makes server still/walkthrough output
+    # match the Studio's design decisions far better than the old unmaterialed shell.
+    try:
+        mesh.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(
+            baseColorFactor=np.array(rgba, dtype=np.uint8),
+            roughnessFactor=float(roughness),
+            metallicFactor=float(metallic),
+        ))
+    except Exception:
+        mesh.visual.face_colors = np.tile(np.array(rgba, dtype=np.uint8), (len(mesh.faces), 1))
 
 
 def _wall_meshes(wall: dict[str, Any], room_height: float) -> list[trimesh.Trimesh]:
@@ -70,15 +110,46 @@ def _wall_meshes(wall: dict[str, Any], room_height: float) -> list[trimesh.Trime
     return meshes
 
 
-def generate_room_shell(payload: dict[str, Any]) -> dict[str, Any]:
-    model = payload["model"]
+def _door_leaf(wall: dict[str, Any], opening: dict[str, Any], room_height: float) -> tuple[trimesh.Trimesh, tuple[float, float]]:
+    start = tuple(float(value) for value in wall['start'])
+    end = tuple(float(value) for value in wall['end'])
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length = max(hypot(dx, dy), 1e-9)
+    ux, uy = dx / length, dy / length
+    width = min(float(opening.get('widthM', .9)), length)
+    height = min(float(opening.get('heightM', 2.1)), room_height) * .98
+    offset = float(opening.get('offsetM', 0))
+    right = 'RIGHT' in str(opening.get('swing', '')).upper()
+    out = 'OUT' in str(opening.get('swing', '')).upper()
+    hinge_distance = offset + (width - .025 if right else .025)
+    hx, hy = _point_on_wall(start, end, hinge_distance)
+    leaf_width = max(.2, width * .96)
+    # Back-end GLB uses Z-up. Rotate an ajar leaf around the vertical Z axis.
+    base = .72 if right else -.72
+    local_angle = base * (-1 if out else 1)
+    wall_angle = atan2(dy, dx)
+    angle = wall_angle + local_angle
+    mesh = trimesh.creation.box(extents=(leaf_width, .042, height))
+    # Local leaf centre lies half-width away from hinge.
+    local_sign = -1 if right else 1
+    cx = hx + cos(angle) * local_sign * leaf_width / 2
+    cy = hy + sin(angle) * local_sign * leaf_width / 2
+    transform = trimesh.transformations.euler_matrix(0, 0, angle)
+    transform[:3, 3] = [cx, cy, height / 2]
+    mesh.apply_transform(transform)
+    return mesh, ((start[0]+ux*(offset+width/2)), (start[1]+uy*(offset+width/2)))
+
+
+def build_room_shell_scene(model: dict[str, Any]) -> tuple[trimesh.Scene, list[dict[str, Any]]]:
     rooms = model.get("rooms", [])
     if not rooms:
         raise ValueError("Model must contain at least one room")
 
     scene = trimesh.Scene()
     room_summaries: list[dict[str, Any]] = []
-    for room_index, room in enumerate(rooms):
+    door_centres: list[tuple[float, float]] = []
+
+    for room in rooms:
         room_id = str(room["id"])
         room_height = float(room["heightM"])
         polygon_points = [(float(x), float(y)) for x, y in room["floorPolygon"]]
@@ -88,30 +159,50 @@ def generate_room_shell(payload: dict[str, Any]) -> dict[str, Any]:
 
         floor = trimesh.creation.extrude_polygon(polygon, height=0.03)
         floor.apply_translation((0.0, 0.0, -0.03))
+        _paint(floor, _surface_colour(room.get('floorSurface'), room.get('floorId') or 'Oak Wood', (184,137,90)), .65)
         scene.add_geometry(floor, node_name=f"{room_id}-floor")
 
         ceiling = trimesh.creation.extrude_polygon(polygon, height=0.02)
         ceiling.apply_translation((0.0, 0.0, room_height))
+        _paint(ceiling, _colour('Warm White'), .92)
         scene.add_geometry(ceiling, node_name=f"{room_id}-ceiling")
 
         wall_count = 0
         for wall in room.get("walls", []):
+            wall_colour = _surface_colour(wall.get('surface'), wall.get('material') or wall.get('materialId') or 'Warm White')
             for segment_index, mesh in enumerate(_wall_meshes(wall, room_height)):
+                _paint(mesh, wall_colour, float((wall.get('surface') or {}).get('roughness', .9)) if isinstance(wall.get('surface'), dict) else .9)
                 scene.add_geometry(mesh, node_name=f"{room_id}-{wall['id']}-{segment_index}")
                 wall_count += 1
+            for opening in wall.get('openings', []):
+                if str(opening.get('type', '')).upper() != 'DOOR':
+                    continue
+                try:
+                    leaf, centre = _door_leaf(wall, opening, room_height)
+                    if any(hypot(centre[0]-other[0], centre[1]-other[1]) < .6 for other in door_centres):
+                        continue
+                    door_centres.append(centre)
+                    _paint(leaf, _colour('Walnut'), .58)
+                    scene.add_geometry(leaf, node_name=f"door-{opening.get('id','opening')}")
+                except Exception:
+                    continue
 
         object_count = 0
         for obj in room.get("objects", []):
+            if obj.get('visible') is False:
+                continue
             size = obj.get("size") or obj.get("dimensionsM") or [0.8, 0.8, 0.8]
-            position = obj.get("position") or [0.0, 0.0, float(size[2] if len(size) > 2 else 0.8) / 2.0]
+            position = obj.get("position") or [0.0, 0.0]
             try:
                 width, depth, object_height = [max(0.02, float(value)) for value in list(size)[:3]]
-                if len(position) >= 3:
-                    px, py, pz = float(position[0]), float(position[1]), float(position[2])
-                else:
-                    px, py, pz = float(position[0]), float(position[1]), object_height / 2.0
+                px, py = float(position[0]), float(position[1])
+                elevation = float(obj.get('elevationM') or 0)
                 mesh = trimesh.creation.box(extents=(width, depth, object_height))
-                mesh.apply_translation((px, py, pz if pz > 0 else object_height / 2.0))
+                rotation = float(obj.get('rotationY') or 0)
+                transform = trimesh.transformations.euler_matrix(0, 0, -rotation)
+                transform[:3, 3] = [px, py, elevation + object_height / 2]
+                mesh.apply_transform(transform)
+                _paint(mesh, _colour(obj.get('material') or obj.get('name'), (205,195,180)), .72)
                 scene.add_geometry(mesh, node_name=f"{room_id}-object-{obj.get('id', object_count + 1)}")
                 object_count += 1
             except Exception:
@@ -125,21 +216,27 @@ def generate_room_shell(payload: dict[str, Any]) -> dict[str, Any]:
             "wallSegments": wall_count,
             "objects": object_count,
         })
+    return scene, room_summaries
 
+
+def room_shell_bytes(model: dict[str, Any]) -> tuple[bytes, list[dict[str, Any]], int]:
+    scene, summaries = build_room_shell_scene(model)
     glb = scene.export(file_type="glb")
     if not isinstance(glb, (bytes, bytearray)):
-        buffer = BytesIO()
-        glb.write(buffer)
-        glb = buffer.getvalue()
+        buffer = BytesIO(); glb.write(buffer); glb = buffer.getvalue()
+    return bytes(glb), summaries, len(scene.geometry)
 
+
+def generate_room_shell(payload: dict[str, Any]) -> dict[str, Any]:
+    glb, room_summaries, geometry_count = room_shell_bytes(payload["model"])
     output_bucket = str(payload["outputBucket"])
     output_key = str(payload["outputKey"])
-    put_bytes(output_bucket, output_key, bytes(glb), "model/gltf-binary")
+    put_bytes(output_bucket, output_key, glb, "model/gltf-binary")
     return {
         "outputBucket": output_bucket,
         "outputKey": output_key,
         "rooms": room_summaries,
-        "geometryCount": len(scene.geometry),
+        "geometryCount": geometry_count,
         "sizeBytes": len(glb),
         "quality": str(payload.get("quality", "GLB")),
         "warning": "Generated geometry is a design draft. Verify dimensions and structural changes before construction.",
