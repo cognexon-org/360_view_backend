@@ -1,0 +1,5 @@
+# These run inside Linux containers or on Mac and Linux, where Windows line endings break them.
+*.sh text eol=lf
+*.template text eol=lf
+services/vision-python/tools/blender text eol=lf
+*.bat text eol=crlf

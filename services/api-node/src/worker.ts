@@ -1,7 +1,9 @@
-import { Worker } from 'bullmq';
+import { Worker, type Job } from 'bullmq';
 import { prisma } from './lib/prisma.js';
 import { redis } from './lib/redis.js';
-import { callVisionService } from './lib/vision-client.js';
+import { callVisionService, renderProgress } from './lib/vision-client.js';
+import { renderResources } from './lib/render-resources.js';
+import { renderExtension } from './lib/render-settings.js';
 import { config } from './config.js';
 import { asJson } from './lib/json.js';
 
@@ -16,7 +18,7 @@ const GEOMETRY_TYPES = new Set([
 ]);
 const EXPORT_TYPES = new Set(['EXPORT_MODEL', 'EXPORT_PLAN', 'EXPORT_SCHEDULE']);
 const GLB_TYPES = new Set(['EXPORT_PARAMETRIC_SHELL_GLB', 'ROOM_SHELL', 'SCENE_ASSEMBLE']);
-const RENDER_TYPES = new Set(['RENDER_PREVIEW', 'RENDER_FINAL']);
+const RENDER_TYPES = new Set(['RENDER_PREVIEW', 'RENDER_FINAL', 'AI_RENDER']);
 
 function extensionFor(format: string): string {
   const extensions: Record<string, string> = {
@@ -40,6 +42,13 @@ function extensionFor(format: string): string {
   return extensions[format] ?? 'bin';
 }
 
+/** Exports and renders are labelled with a version, so they must be made from that version's model. */
+async function modelForVersion(project: { id: string; activeVersion: number; model: unknown }, version?: number | null): Promise<unknown> {
+  if (!version || version === project.activeVersion) return project.model;
+  const row = await prisma.designVersion.findFirst({ where: { projectId: project.id, version } });
+  return row?.model ?? project.model;
+}
+
 async function buildPayload(jobId: string) {
   const job = await prisma.processingJob.findUnique({
     where: { id: jobId },
@@ -53,7 +62,7 @@ async function buildPayload(jobId: string) {
           capturePackages: true
         }
       },
-      designProject: true
+      designProject: { include: { unit: { include: { property: true } } } }
     }
   });
   if (!job) throw new Error(`Processing job ${jobId} not found`);
@@ -284,14 +293,17 @@ async function buildPayload(jobId: string) {
           jobId: job.id,
           type: job.type,
           payload: {
-            model: designOption?.model ?? job.designProject.model,
+            model: designOption?.model ?? await modelForVersion(job.designProject, exportRecord?.version),
             outputBucket: config.MINIO_BUCKET_PRIVATE,
             outputKey,
+            jobId: job.id,
+            ...(format === 'GLB_FULL' ? { resources: await renderResources(designOption?.model ?? job.designProject.model, job.designProject.unit.property.organizationId) } : {}),
             quality: format
           }
         }
       };
     }
+    case 'AI_RENDER':
     case 'RENDER_PREVIEW':
     case 'RENDER_FINAL': {
       if (!job.designProject) throw new Error(`${job.type} requires a design project`);
@@ -305,7 +317,14 @@ async function buildPayload(jobId: string) {
         ? await prisma.designOption.findUnique({ where: { id: exportRecord.designOptionId } })
         : null;
       const settings = (input.settings ?? {}) as Record<string, unknown>;
-      const extension = settings.renderMode === 'WALKTHROUGH' ? 'mp4' : 'png';
+      const extension = renderExtension(settings.renderMode);
+      const model = designOption?.model ?? await modelForVersion(job.designProject, exportRecord.version);
+      // Passes captured in the browser arrive as data URIs on the job input and
+      // are handed straight through; when absent the vision service renders
+      // them itself with Blender from the same camera.
+      const passes: Record<string, unknown> = {};
+      if (typeof input.beauty === 'string') passes.beauty = input.beauty;
+      if (typeof input.depth === 'string') passes.depth = input.depth;
       const outputKey = `designs/${job.designProject.slug}/renders/${exportRecord.id}.${extension}`;
       return {
         job,
@@ -314,13 +333,14 @@ async function buildPayload(jobId: string) {
           jobId: job.id,
           type: job.type,
           payload: {
-            model: designOption?.model ?? job.designProject.model,
+            jobId: job.id,
+            model,
             settings,
-            sourceGlb: job.designProject.generatedGlbKey
-              ? { bucket: config.MINIO_BUCKET_PRIVATE, objectKey: job.designProject.generatedGlbKey }
-              : null,
+            resources: await renderResources(model, job.designProject.unit.property.organizationId),
             outputBucket: config.MINIO_BUCKET_PRIVATE,
-            outputKey
+            scratchBucket: config.MINIO_BUCKET_PRIVATE,
+            outputKey,
+            ...passes
           }
         }
       };
@@ -384,7 +404,8 @@ async function buildPayload(jobId: string) {
           jobId: job.id,
           type: job.type,
           payload: {
-            model: designOption?.model ?? job.designProject.model,
+            model: designOption?.model ?? await modelForVersion(job.designProject, exportRecord.version),
+            title: `${job.designProject.unit.property.name}, ${job.designProject.unit.label}`,
             format,
             settings: input.settings ?? {},
             outputBucket: config.MINIO_BUCKET_PRIVATE,
@@ -398,10 +419,10 @@ async function buildPayload(jobId: string) {
   }
 }
 
-const worker = new Worker(
-  'vision-jobs',
-  async (queueJob) => {
+async function processJob(queueJob: Job) {
     const jobId = String(queueJob.data.jobId);
+    const current = await prisma.processingJob.findUnique({ where: { id: jobId }, select: { status: true, error: true } });
+    if (!current || (current.status === 'FAILED' && current.error === 'Cancelled')) return { cancelled: true };
     await prisma.processingJob.update({
       where: { id: jobId },
       data: { status: 'RUNNING', progress: 5, startedAt: new Date(), error: null }
@@ -416,7 +437,20 @@ const worker = new Worker(
           data: { status: 'RUNNING', startedAt: new Date(), error: null }
         });
       }
-      const result = await callVisionService(request);
+      const heavy = RENDER_TYPES.has(job.type) || (request.payload as Record<string, unknown>).quality === 'GLB_FULL';
+      if (heavy && 'exportRecord' in built && built.exportRecord) await prisma.exportRecord.updateMany({ where: { id: built.exportRecord.id }, data: { status: 'RUNNING' } });
+      let lastProgress = -1;
+      const watcher = heavy ? setInterval(() => {
+        void renderProgress(jobId).then((state) => {
+          const value = Math.min(99, Math.max(5, Math.round((state?.progress ?? 0) * 100)));
+          if (!state || value === lastProgress) return undefined;
+          lastProgress = value;
+          return prisma.processingJob.updateMany({ where: { id: jobId, status: 'RUNNING' }, data: { progress: value, output: asJson({ note: state.note ?? null }) } });
+        }).catch(() => undefined);
+      }, 3000) : null;
+      const result = await callVisionService(request, heavy ? { target: 'render', timeoutMs: 6.5 * 3600 * 1000 } : {}).finally(() => { if (watcher) clearInterval(watcher); });
+      const settled = await prisma.processingJob.findUnique({ where: { id: jobId }, select: { status: true } });
+      if (settled?.status === 'FAILED') return { cancelled: true };
       const output = result.output ?? {};
 
       await prisma.$transaction(async (tx: any) => {
@@ -617,6 +651,8 @@ const worker = new Worker(
         if (RENDER_TYPES.has(job.type) && job.designProjectId) {
           const exportRecord = 'exportRecord' in built ? built.exportRecord : null;
           if (!exportRecord) throw new Error('Render record unavailable');
+          const latest = await tx.exportRecord.findUnique({ where: { id: exportRecord.id }, select: { metadata: true } });
+          if (!latest) return; // removed from the gallery while it was finishing
           await tx.exportRecord.update({
             where: { id: exportRecord.id },
             data: {
@@ -624,7 +660,7 @@ const worker = new Worker(
               privateObjectKey: String(output.outputKey),
               mimeType: String(output.mimeType ?? 'image/png'),
               sizeBytes: BigInt(Number(output.sizeBytes ?? 0)),
-              metadata: asJson(output),
+              metadata: asJson({ ...((latest.metadata ?? {}) as Record<string, unknown>), ...output }),
               completedAt: new Date()
             }
           });
@@ -687,6 +723,8 @@ const worker = new Worker(
       return output;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      const before = await prisma.processingJob.findUnique({ where: { id: jobId }, select: { status: true, error: true } });
+      if (!before || before.error === 'Cancelled') return { cancelled: true };
       const failedJob = await prisma.processingJob.update({
         where: { id: jobId },
         data: { status: 'FAILED', error: message, completedAt: new Date() }
@@ -706,15 +744,19 @@ const worker = new Worker(
       }
       throw error;
     }
-  },
-  { connection: redis, concurrency: 2 }
-);
+}
 
-worker.on('completed', (job) => console.log(`Vision job ${job.id} completed`));
-worker.on('failed', (job, error) => console.error(`Vision job ${job?.id ?? 'unknown'} failed`, error));
+const workers = [
+  new Worker('vision-jobs', processJob, { connection: redis, concurrency: 2 }),
+  new Worker('render-jobs', processJob, { connection: redis, concurrency: config.RENDER_WORKER_CONCURRENCY, lockDuration: 120_000 })
+];
+for (const worker of workers) {
+  worker.on('completed', (job) => console.log(`${worker.name} ${job.id} completed`));
+  worker.on('failed', (job, error) => console.error(`${worker.name} ${job?.id ?? 'unknown'} failed`, error));
+}
 
 async function shutdown() {
-  await worker.close();
+  await Promise.all(workers.map((worker) => worker.close()));
   await redis.quit();
   await prisma.$disconnect();
   process.exit(0);

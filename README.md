@@ -1,4 +1,4 @@
-# PropertyTour360 Unified Backend v3.1.0
+# PropertyTour360 Unified Backend v4.0.2
 
 Unified backend source release for:
 
@@ -17,6 +17,11 @@ This release was rebased on the user's latest working `360_view_backend-main (1)
 | CockroachDB | CockroachDB v24.3 | 26257 / 8080 | Distributed SQL database for product, workflow, and spatial data |
 | Redis | Redis 7 | 6379 | BullMQ jobs, retries and progress |
 | Object storage | MinIO | 9000/9001 | Private originals/drafts and approved public derivatives |
+
+## Start everything on one address
+
+`start.bat` on Windows or `bash start.sh` on Mac and Linux runs the backend and the studio together. See
+`START-HERE.md`. The rest of this section is for developers who want each service on its own port.
 
 ## Start locally
 
@@ -136,7 +141,7 @@ CAPTURE_READY
 - Client approvals/change requests
 - Expiring or revocable client share links
 - Catalogue assets, products, variants and materials
-- Preview/final render jobs
+- Path-traced photographs, 360 rooms, films, dollhouse and furnished plans (`docs/RENDERING.md`)
 - Canonical JSON, GLB, SVG, DXF, PDF, CSV/XLSX schedule/BOQ and measurement-report job types
 - Server-Sent Events endpoint for geometry-job progress
 
@@ -151,6 +156,7 @@ See:
 - `MODE_B_BACKEND_IMPLEMENTATION_MATRIX.md`
 - `docs/API_V2.md`
 - `docs/MODE_B_PIPELINE.md`
+- `docs/RENDERING.md`
 
 ## Accuracy boundary
 
@@ -158,4 +164,4 @@ The canonical model remains authoritative. Sensor-derived point clouds, planes, 
 
 ## Validation
 
-See `RELEASE_VALIDATION.md`. The included Python test suite passed 23 tests, TypeScript source parsed without syntax errors, Docker Compose YAML parsed, Mode A critical hashes matched and ZIP integrity was verified. A complete Node/Prisma/Docker integration build still must be executed in the deployment environment because package installation and Docker were unavailable during packaging.
+Version 4.0.2: 70 vision tests and 32 API tests pass. The Docker set-up was run with `start.sh` and `run.ps1`: phone sign-in, scan upload, 3D draft, 360 stitching, render, share and client approval, over a Wi-Fi address and as a visitor on a public https address. Stand-ins replaced what could not be downloaded there: CockroachDB, MinIO, Prisma's engines and the Cloudflare tunnel. Not run: a graphics card, ARM hardware. See `RELEASE_NOTES_v4.0.md`.

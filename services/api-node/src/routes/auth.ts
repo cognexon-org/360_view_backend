@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { prisma } from '../lib/prisma.js';
@@ -7,8 +7,13 @@ import { hashOtp, randomOtp } from '../lib/security.js';
 
 const phoneSchema = z.string().min(8).max(20).regex(/^\+?[0-9]+$/);
 
+/** Six digits are only safe with few guesses: limit per phone number, whatever address they come from. */
+const perPhone = (name: string, max: number) => ({
+  config: { rateLimit: { max, timeWindow: '10 minutes', hook: 'preHandler' as const, keyGenerator: (request: FastifyRequest) => `${name}:${String((request.body as { phone?: unknown } | undefined)?.phone ?? request.ip)}` } }
+});
+
 export async function authRoutes(app: FastifyInstance) {
-  app.post('/v1/auth/otp/request', async (request, reply) => {
+  app.post('/v1/auth/otp/request', perPhone('otp-request', 5), async (request, reply) => {
     try {
       const { phone } = z.object({ phone: phoneSchema }).parse(request.body);
       const code = randomOtp();
@@ -31,7 +36,7 @@ export async function authRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post('/v1/auth/otp/verify', async (request, reply) => {
+  app.post('/v1/auth/otp/verify', perPhone('otp-verify', 8), async (request, reply) => {
     try {
       const { phone, code, name } = z
         .object({ phone: phoneSchema, code: z.string().length(6), name: z.string().min(1).max(100).optional() })

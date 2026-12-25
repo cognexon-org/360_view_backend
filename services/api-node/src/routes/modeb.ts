@@ -5,7 +5,10 @@ import { getCaptureForOrganization, getDesignProjectForOrganization } from '../l
 import { badRequest, notFound } from '../lib/http.js';
 import { asJson } from '../lib/json.js';
 import { makeSlug } from '../lib/slug.js';
-import { visionQueue } from '../lib/queue.js';
+import { queueFor } from '../lib/queue.js';
+import { albumRequest, albumShots, isRenderFormat, renderFormat, renderRequest, renderSettings, type RenderRequest } from '../lib/render-settings.js';
+import { cancelRender } from '../lib/vision-client.js';
+import { foreignKeys, foreignMetadataKeys } from '../lib/object-keys.js';
 import { minioSigner } from '../lib/minio.js';
 import { config } from '../config.js';
 import { signedMaterial, signedVisualAsset } from '../lib/visual-registry.js';
@@ -43,7 +46,9 @@ async function queueJob(type: string, projectId: string | null, captureId: strin
   const job = await prisma.processingJob.create({
     data: { type: type as never, designProjectId: projectId, captureId, status: 'QUEUED', input: input ? asJson(input) : undefined }
   });
-  await visionQueue.add(type, { jobId: job.id }, { attempts: 2, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: 200, removeOnFail: 500 });
+  const queue = queueFor(type, input?.format);
+  // The same scene fails the same way twice, and a render is too long to repeat for nothing.
+  await queue.add(type, { jobId: job.id }, { attempts: queue.name === 'render-jobs' ? 1 : 2, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: 200, removeOnFail: 500 });
   return job;
 }
 
@@ -231,20 +236,83 @@ export async function modeBRoutes(app: FastifyInstance) {
   });
 
 
-  app.post('/v2/design-projects/:projectId/renders', { preHandler: [app.authenticate] }, async (request, reply) => {
+  async function startRender(project: { id: string; captureId: string; activeVersion: number }, userId: string, body: RenderRequest) {
+    const settings = renderSettings(body); const isAi = body.mode === 'AI';
+    const record = await prisma.exportRecord.create({ data: { projectId: project.id, designOptionId: body.designOptionId, version: project.activeVersion, format: renderFormat(body.mode, body.quality), createdById: userId, metadata: asJson({ label: body.label ?? null, request: { mode: body.mode, quality: body.quality, settings: body.settings } }) } });
+    const type = isAi ? 'AI_RENDER' : body.quality === 'FINAL' || body.quality === 'ULTRA' ? 'RENDER_FINAL' : 'RENDER_PREVIEW';
+    const job = await queueJob(type, project.id, project.captureId, { exportRecordId: record.id, settings, ...(isAi && body.beauty ? { beauty: body.beauty } : {}), ...(isAi && body.depth ? { depth: body.depth } : {}) });
+    await prisma.exportRecord.update({ where: { id: record.id }, data: { metadata: asJson({ ...(record.metadata as Record<string, unknown>), jobId: job.id }) } });
+    return { renderId: record.id, jobId: job.id, mode: body.mode, label: body.label ?? null };
+  }
+
+  app.post('/v2/design-projects/:projectId/renders', { preHandler: [app.authenticate], bodyLimit: 26 * 1024 * 1024 }, async (request, reply) => {
     try {
       const { projectId } = request.params as { projectId: string };
       const project = await getDesignProjectForOrganization(projectId, request.user.organizationId);
       if (!project) return notFound(reply, 'Design project');
-      const body = z.object({ quality: z.enum(['PREVIEW','FINAL']).default('PREVIEW'), mode: z.enum(['STILL','PANORAMA','WALKTHROUGH']).default('STILL'), designOptionId: z.string().optional(), settings: z.object({ width: z.number().int().min(320).max(8000).default(1600), height: z.number().int().min(240).max(8000).default(1000), camera: z.record(z.number()).optional(), path: z.array(z.record(z.unknown())).optional(), fps: z.number().int().min(12).max(60).optional(), framesPerSegment: z.number().int().min(10).max(300).optional(), timeoutSeconds: z.number().int().min(30).max(3600).optional() }).default({ width: 1600, height: 1000 }) }).parse(request.body ?? {});
+      const body = renderRequest.parse(request.body ?? {});
       if (body.designOptionId) { const option = await prisma.designOption.findFirst({ where: { id: body.designOptionId, projectId } }); if (!option) return notFound(reply, 'Design option'); }
-      const format = body.mode === 'WALKTHROUGH' ? 'WALKTHROUGH_MP4' : body.mode === 'PANORAMA' ? 'PANORAMA_PNG' : body.quality === 'FINAL' ? 'RENDER_FINAL_PNG' : 'RENDER_PREVIEW_PNG';
-      const settings = { ...body.settings, renderMode: body.mode };
-      const record = await prisma.exportRecord.create({ data: { projectId, designOptionId: body.designOptionId, version: project.activeVersion, format, createdById: request.user.userId, metadata: asJson(settings) } });
-      const type = body.quality === 'FINAL' ? 'RENDER_FINAL' : 'RENDER_PREVIEW';
-      const job = await queueJob(type, projectId, project.captureId, { exportRecordId: record.id, settings });
-      return reply.code(202).send({ renderId: record.id, jobId: job.id });
+      return reply.code(202).send(await startRender(project, request.user.userId, body));
     } catch (error) { return badRequest(reply, error); }
+  });
+
+  /** Every room in one click, plus the dollhouse and furnished plan. */
+  app.post('/v2/design-projects/:projectId/renders/album', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      const { projectId } = request.params as { projectId: string };
+      const project = await getDesignProjectForOrganization(projectId, request.user.organizationId);
+      if (!project) return notFound(reply, 'Design project');
+      const body = albumRequest.parse(request.body ?? {});
+      const option = body.designOptionId ? await prisma.designOption.findFirst({ where: { id: body.designOptionId, projectId } }) : null;
+      if (body.designOptionId && !option) return notFound(reply, 'Design option');
+      const shots = albumShots(option?.model ?? project.model, body);
+      if (!shots.length) return reply.code(409).send({ error: 'NO_ROOMS_TO_RENDER' });
+      const renders = [];
+      for (const shot of shots) renders.push(await startRender(project, request.user.userId, { quality: body.quality, designOptionId: body.designOptionId, ...shot }));
+      return reply.code(202).send({ renders });
+    } catch (error) { return badRequest(reply, error); }
+  });
+
+  app.get('/v2/design-projects/:projectId/renders', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { projectId } = request.params as { projectId: string };
+    const project = await getDesignProjectForOrganization(projectId, request.user.organizationId);
+    if (!project) return notFound(reply, 'Design project');
+    const records = (await prisma.exportRecord.findMany({ where: { projectId }, orderBy: { createdAt: 'desc' }, take: 200 })).filter((record: { format: string }) => isRenderFormat(record.format)).slice(0, 80);
+    const jobIds = records.map((record: any) => (record.metadata as Record<string, unknown> | null)?.jobId).filter((id: unknown): id is string => typeof id === 'string');
+    const jobs = new Map((await prisma.processingJob.findMany({ where: { id: { in: jobIds } }, select: { id: true, status: true, progress: true, output: true } })).map((job: any) => [job.id, job]));
+    return Promise.all(records.map(async (record: any) => {
+      const meta = (record.metadata ?? {}) as Record<string, any>; const job = jobs.get(meta.jobId) as any;
+      return { id: record.id, format: record.format, status: record.status, version: record.version, designOptionId: record.designOptionId, label: meta.label ?? meta.report?.roomName ?? null, mode: meta.request?.mode ?? meta.renderMode ?? null, quality: meta.request?.quality ?? null, settings: meta.request?.settings ?? null, report: meta.report ?? null, synthetic: meta.synthetic === true, clientVisible: meta.clientVisible === true, jobId: meta.jobId ?? null, progress: record.status === 'SUCCEEDED' ? 100 : job?.progress ?? 0, note: record.status === 'RUNNING' || record.status === 'QUEUED' ? job?.output?.note ?? null : null, error: record.error, mimeType: record.mimeType, sizeBytes: record.sizeBytes, createdAt: record.createdAt, completedAt: record.completedAt, url: record.status === 'SUCCEEDED' && record.privateObjectKey ? await minioSigner.presignedGetObject(config.MINIO_BUCKET_PRIVATE, record.privateObjectKey, 60 * 60) : null };
+    }));
+  });
+
+  app.patch('/v2/design-projects/:projectId/renders/:renderId', { preHandler: [app.authenticate] }, async (request, reply) => {
+    try {
+      const { projectId, renderId } = request.params as { projectId: string; renderId: string };
+      const project = await getDesignProjectForOrganization(projectId, request.user.organizationId);
+      if (!project) return notFound(reply, 'Design project');
+      const body = z.object({ label: z.string().max(120).optional(), clientVisible: z.boolean().optional() }).parse(request.body ?? {});
+      const record = await prisma.exportRecord.findFirst({ where: { id: renderId, projectId } });
+      if (!record || !isRenderFormat(record.format)) return notFound(reply, 'Render');
+      const updated = await prisma.exportRecord.update({ where: { id: record.id }, data: { metadata: asJson({ ...((record.metadata ?? {}) as Record<string, unknown>), ...body }) } });
+      return { id: updated.id, ...body };
+    } catch (error) { return badRequest(reply, error); }
+  });
+
+  /** Stops a render that is waiting or running, or removes a finished one from the gallery. */
+  app.delete('/v2/design-projects/:projectId/renders/:renderId', { preHandler: [app.authenticate] }, async (request, reply) => {
+    const { projectId, renderId } = request.params as { projectId: string; renderId: string };
+    const project = await getDesignProjectForOrganization(projectId, request.user.organizationId);
+    if (!project) return notFound(reply, 'Design project');
+    const record = await prisma.exportRecord.findFirst({ where: { id: renderId, projectId } });
+    if (!record || !isRenderFormat(record.format)) return notFound(reply, 'Render');
+    const jobId = ((record.metadata ?? {}) as Record<string, unknown>).jobId;
+    if (typeof jobId === 'string' && ['QUEUED', 'RUNNING'].includes(record.status)) {
+      await prisma.processingJob.updateMany({ where: { id: jobId, status: { in: ['QUEUED', 'RUNNING'] } }, data: { status: 'FAILED', error: 'Cancelled', completedAt: new Date() } });
+      await cancelRender(jobId);
+    }
+    await prisma.exportRecord.delete({ where: { id: record.id } });
+    return reply.code(204).send();
   });
 
   app.post('/v2/design-projects/:projectId/exports', { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -384,6 +452,8 @@ export async function modeBRoutes(app: FastifyInstance) {
   app.post('/v2/catalogue/assets', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
       const body = z.object({ name: z.string().min(1), category: z.string().min(1), glbObjectKey: z.string().min(1), thumbnailKey: z.string().optional(), dimensionsM: z.record(z.number()), anchor: z.record(z.unknown()).optional(), placementRules: z.record(z.unknown()).optional(), polygonCount: z.number().int().nonnegative().optional(), textureBytes: z.number().int().nonnegative().optional(), metadata: z.record(z.unknown()).optional() }).parse(request.body);
+      const foreign = [...foreignKeys([body.glbObjectKey, ...(body.thumbnailKey ? [body.thumbnailKey] : [])], request.user.organizationId), ...foreignMetadataKeys(body.metadata, request.user.organizationId)];
+      if (foreign.length) return reply.code(403).send({ error: 'OBJECT_KEY_NOT_OWNED', hint: `Upload catalogue files under catalogue/${request.user.organizationId}/` });
       return reply.code(201).send(await prisma.catalogueAsset.create({ data: { organizationId: request.user.organizationId, ...body, dimensionsM: asJson(body.dimensionsM), anchor: body.anchor ? asJson(body.anchor) : undefined, placementRules: body.placementRules ? asJson(body.placementRules) : undefined, textureBytes: body.textureBytes !== undefined ? BigInt(body.textureBytes) : undefined, metadata: body.metadata ? asJson(body.metadata) : undefined } }));
     } catch (error) { return badRequest(reply, error); }
   });
@@ -392,6 +462,7 @@ export async function modeBRoutes(app: FastifyInstance) {
   app.post('/v2/materials', { preHandler: [app.authenticate] }, async (request, reply) => {
     try {
       const body = z.object({ name: z.string().min(1), category: z.string().min(1), supplier: z.string().optional(), sku: z.string().optional(), textureSet: z.record(z.unknown()).optional(), physical: z.record(z.unknown()).optional(), realWorldSizeM: z.record(z.number()).optional(), costPerUnit: z.number().nonnegative().optional(), unit: z.string().optional() }).parse(request.body);
+      if (foreignKeys(body.textureSet, request.user.organizationId).length) return reply.code(403).send({ error: 'OBJECT_KEY_NOT_OWNED', hint: `Upload catalogue files under catalogue/${request.user.organizationId}/` });
       return reply.code(201).send(await prisma.material.create({ data: { organizationId: request.user.organizationId, ...body, textureSet: body.textureSet ? asJson(body.textureSet) : undefined, physical: body.physical ? asJson(body.physical) : undefined, realWorldSizeM: body.realWorldSizeM ? asJson(body.realWorldSizeM) : undefined } }));
     } catch (error) { return badRequest(reply, error); }
   });

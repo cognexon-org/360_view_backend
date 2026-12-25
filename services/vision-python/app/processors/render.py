@@ -1,143 +1,116 @@
+"""Photoreal rendering of the measured model with Blender Cycles (path tracing, no generative AI).
+
+Modes: STILL, CLAY, PANORAMA, WALKTHROUGH, DOLLHOUSE, TOP_PLAN, DEPTH, NORMAL, MATERIAL_ID, GLB.
+A job either returns the picture that was asked for or fails with the reason. It never substitutes
+a floor plan for a render, which the first version did silently.
+"""
 from __future__ import annotations
 
 import json
-import math
+import logging
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
-from .exports import _raster
-from .room_shell import room_shell_bytes
+from ..render_engine.job import MODES, prepare
 from ..storage import get_bytes, put_bytes
 
+LOGGER = logging.getLogger('propertytour360-vision.render')
+SCENE = Path(__file__).resolve().parent.parent / 'render_engine' / 'scene.py'
+ALIASES = {'IMAGE': 'STILL', 'PHOTO': 'STILL', 'PANORAMA_360': 'PANORAMA', 'VIDEO': 'WALKTHROUGH'}
+LIMITS = {'STILL': 1800, 'WALKTHROUGH': 6 * 3600}
+_SLOT = threading.Semaphore(max(1, int(os.getenv('RENDER_CONCURRENCY', '1'))))  # Cycles uses every core; queue instead of thrashing
+_PROGRESS: dict[str, tuple[Path, float]] = {}
+_RUNNING: dict[str, subprocess.Popen] = {}
+_CANCELLED: set[str] = set()
 
 
-def _default_walkthrough_path(model: dict[str, Any]) -> list[dict[str, Any]]:
-    """Create a bounded room-to-room camera path from the canonical model.
-
-    Canonical floor points are [x,z] in the browser. The generated GLB is Z-up,
-    therefore Blender receives x/y on the floor and z as eye height.
-    """
-    rooms = model.get('rooms') if isinstance(model.get('rooms'), list) else []
-    centres: list[tuple[float, float]] = []
-    for room in rooms:
-        if not isinstance(room, dict):
-            continue
-        polygon = room.get('floorPolygon') if isinstance(room.get('floorPolygon'), list) else []
-        points = [p for p in polygon if isinstance(p, list) and len(p) >= 2]
-        if not points:
-            continue
-        centres.append((sum(float(p[0]) for p in points) / len(points), sum(float(p[1]) for p in points) / len(points)))
-    if not centres:
-        return []
-    if len(centres) == 1:
-        x, y = centres[0]
-        centres.append((x + .55, y))
-    path: list[dict[str, Any]] = []
-    for index, (x, y) in enumerate(centres):
-        tx, ty = centres[min(index + 1, len(centres) - 1)]
-        if index == len(centres) - 1:
-            px, py = centres[max(0, index - 1)]
-            tx, ty = x + (x - px), y + (y - py)
-        path.append({'x': x, 'y': y, 'z': 1.62, 'target': [tx, ty, 1.45]})
-    return path
+def render_progress(job_id: str) -> dict[str, Any] | None:
+    entry = _PROGRESS.get(job_id)
+    if not entry: return None
+    try: return json.loads(entry[0].read_text())
+    except (OSError, ValueError): return {'progress': 0.0, 'note': 'Waiting for the renderer'}
 
 
-def _blender_script(input_glb: str, output_path: str, settings_path: str) -> str:
-    return f'''
-import bpy, json, math
-from mathutils import Vector
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath={input_glb!r})
-settings=json.load(open({settings_path!r}, 'r'))
-objects=[o for o in bpy.context.scene.objects if o.type=='MESH']
-if not objects: raise RuntimeError('No mesh objects in GLB')
-mins=Vector((1e9,1e9,1e9)); maxs=Vector((-1e9,-1e9,-1e9))
-for obj in objects:
-  for corner in obj.bound_box:
-    world=obj.matrix_world @ Vector(corner)
-    mins.x=min(mins.x,world.x); mins.y=min(mins.y,world.y); mins.z=min(mins.z,world.z)
-    maxs.x=max(maxs.x,world.x); maxs.y=max(maxs.y,world.y); maxs.z=max(maxs.z,world.z)
-center=(mins+maxs)*0.5; extent=max((maxs-mins).length, 2.0)
-world=bpy.data.worlds.new('World'); bpy.context.scene.world=world; world.use_nodes=True
-world.node_tree.nodes['Background'].inputs['Color'].default_value=(0.055,0.065,0.085,1)
-world.node_tree.nodes['Background'].inputs['Strength'].default_value=0.6
-cam_data=bpy.data.cameras.new('Camera'); cam=bpy.data.objects.new('Camera',cam_data); bpy.context.collection.objects.link(cam); bpy.context.scene.camera=cam
-camera=settings.get('camera') or {{}}
-cam.location=(camera.get('x', center.x+extent*0.8),camera.get('y',center.y-extent*0.9),camera.get('z',maxs.z+extent*0.6))
-def look_at(obj, point): obj.rotation_euler=(Vector(point)-obj.location).to_track_quat('-Z','Y').to_euler()
-look_at(cam, center); cam.data.lens=float(camera.get('lensMm',42))
-for name,energy,size,location in [('Key',1400,5,(center.x+extent,center.y-extent,maxs.z+extent)),('Fill',700,4,(center.x-extent,center.y-extent*0.3,maxs.z+extent*0.5))]:
-  data=bpy.data.lights.new(name,'AREA'); data.energy=energy; data.shape='DISK'; data.size=size
-  obj=bpy.data.objects.new(name,data); bpy.context.collection.objects.link(obj); obj.location=location; look_at(obj,center)
-scene=bpy.context.scene
-try: scene.render.engine='BLENDER_EEVEE_NEXT'
-except Exception: scene.render.engine='BLENDER_EEVEE'
-scene.render.resolution_x=int(settings.get('width',1600)); scene.render.resolution_y=int(settings.get('height',1000)); scene.render.resolution_percentage=100
-scene.render.film_transparent=False
-try:
-  scene.view_settings.view_transform='AgX'; scene.view_settings.look='AgX - Medium High Contrast'
-except Exception: pass
-mode=str(settings.get('renderMode','STILL')).upper()
-if mode=='PANORAMA':
-  cam.data.type='PANO'; cam.data.cycles.panorama_type='EQUIRECTANGULAR'
-  cam.location=(camera.get('x',center.x),camera.get('y',center.y),camera.get('z',max(mins.z+1.55, center.z)))
-  scene.render.resolution_x=int(settings.get('width',4096)); scene.render.resolution_y=int(settings.get('height',2048))
-  scene.render.image_settings.file_format='PNG'; scene.render.filepath={output_path!r}; bpy.ops.render.render(write_still=True)
-elif mode=='WALKTHROUGH':
-  scene.render.image_settings.file_format='FFMPEG'; scene.render.ffmpeg.format='MPEG4'; scene.render.ffmpeg.codec='H264'; scene.render.ffmpeg.constant_rate_factor='MEDIUM'
-  scene.render.fps=int(settings.get('fps',30)); scene.render.resolution_x=int(settings.get('width',1280)); scene.render.resolution_y=int(settings.get('height',720))
-  path=settings.get('path') or []
-  if len(path)<2:
-    path=[]
-    for i in range(9):
-      a=2*math.pi*i/8; path.append({{'x':center.x+math.cos(a)*extent*0.7,'y':center.y+math.sin(a)*extent*0.7,'z':maxs.z*0.55+0.8,'target':[center.x,center.y,center.z]}})
-  frames_per=int(settings.get('framesPerSegment',45)); scene.frame_start=1; scene.frame_end=1+(len(path)-1)*frames_per
-  for i,p in enumerate(path):
-    frame=1+i*frames_per; cam.location=(float(p['x']),float(p['y']),float(p['z'])); look_at(cam,p.get('target',center)); cam.keyframe_insert('location',frame=frame); cam.keyframe_insert('rotation_euler',frame=frame)
-  scene.render.filepath={output_path!r}; bpy.ops.render.render(animation=True)
-else:
-  scene.render.image_settings.file_format='PNG'; scene.render.filepath={output_path!r}; bpy.ops.render.render(write_still=True)
-'''
+def cancel_render(job_id: str) -> bool:
+    if job_id not in _PROGRESS: return False
+    _CANCELLED.add(job_id); proc = _RUNNING.get(job_id)
+    if proc and proc.poll() is None:
+        try: os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+    return True
+
+
+def _fetcher(tmp: Path):
+    cache: dict[str, Path | None] = {}
+    def fetch(kind: str, ref: dict[str, Any] | None) -> Path | None:
+        if not isinstance(ref, dict) or not ref.get('bucket') or not ref.get('objectKey'): return None
+        key = f"{ref['bucket']}/{ref['objectKey']}"
+        if key not in cache:
+            suffix = Path(str(ref['objectKey'])).suffix.lower()
+            allowed = {'.glb'} if kind == 'model' else {'.png', '.jpg', '.jpeg', '.webp'}
+            try:
+                if suffix not in allowed: raise ValueError(f'unsupported file type {suffix}')
+                path = tmp / f'res-{len(cache)}{suffix}'; path.write_bytes(get_bytes(str(ref['bucket']), str(ref['objectKey']))); cache[key] = path
+            except Exception as exc:  # noqa: BLE001 - one missing supplier file must not lose the render
+                LOGGER.warning('Catalogue file %s could not be used: %s', key, exc); cache[key] = None
+        return cache[key]
+    return fetch
+
+
+def _encode(frames: Path, fps: int, out: Path) -> None:
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg: raise RuntimeError('ffmpeg is not installed, so the walkthrough frames cannot be joined into a video')
+    r = subprocess.run([ffmpeg, '-v', 'error', '-y', '-framerate', str(fps), '-i', str(frames / '%05d.jpg'), '-c:v', 'libx264', '-crf', '17', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-vf', 'scale=out_color_matrix=bt709', '-movflags', '+faststart', str(out)], capture_output=True, timeout=3600)
+    if r.returncode: raise RuntimeError('Video encoding failed: ' + r.stderr.decode(errors='ignore')[-400:])
+
+
+def render_files(model: dict[str, Any], settings: dict[str, Any], modes: list[str], folder: Path, resources: dict[str, Any] | None = None, job_id: str = '') -> tuple[dict[str, Path], dict[str, Any]]:
+    """Render `modes` from one scene and one camera; returns a file per mode plus the render report."""
+    blender = shutil.which(os.getenv('BLENDER_EXECUTABLE', 'blender'))
+    if not blender: raise RuntimeError('Blender is not installed in the vision service, so nothing can be rendered. Rebuild the vision image.')
+    job = prepare(model, settings, folder, modes, _fetcher(folder), resources); progress = folder / 'progress.json'; job['progressFile'] = str(progress); files: dict[str, Path] = {}
+    for mode, out in zip(modes, job['outputs']):
+        path = folder / f"out-{mode.lower()}{'' if mode == 'WALKTHROUGH' else '.glb' if mode == 'GLB' else '.jpg' if out.get('format') == 'JPEG' else '.png'}"; files[mode] = path; out['path'] = str(path)
+        if mode == 'WALKTHROUGH': path.mkdir(exist_ok=True)
+    spec = folder / 'job.json'; spec.write_text(json.dumps(job)); log_path = folder / 'blender.log'
+    limit = int(settings.get('timeoutSeconds') or max(LIMITS.get(m, 1800) for m in modes))
+    proc: subprocess.Popen | None = None
+    if job_id: _PROGRESS[job_id] = (progress, time.time())
+    try:
+        with _SLOT, log_path.open('wb') as log:
+            if job_id in _CANCELLED: raise RuntimeError('Cancelled')
+            proc = subprocess.Popen([blender, '--background', '--factory-startup', '--python-exit-code', '3', '--python', str(SCENE), '--', str(spec)], stdout=log, stderr=subprocess.STDOUT, start_new_session=True); _RUNNING[job_id or str(proc.pid)] = proc
+            try: code = proc.wait(timeout=limit)
+            except subprocess.TimeoutExpired as exc:
+                os.killpg(proc.pid, signal.SIGKILL); proc.wait(); raise RuntimeError(f'The render was stopped after {limit // 60} minutes. Choose a smaller size or a lower quality.') from exc
+        if job_id in _CANCELLED: raise RuntimeError('Cancelled')
+        tail = '\n'.join(line for line in log_path.read_text(errors='ignore').splitlines()[-60:] if line.strip())
+        report_file = Path(job['report'])
+        if code or not report_file.exists(): LOGGER.error('Blender failed\n%s', tail); raise RuntimeError('The renderer stopped unexpectedly: ' + tail[-900:])
+        report = {**json.loads(report_file.read_text()), 'roomId': job['roomId'], 'roomName': job['roomName'], 'skippedObjects': job['skipped']}; report['camera'] = job['outputs'][0].get('camera')
+        if 'WALKTHROUGH' in modes:
+            i = modes.index('WALKTHROUGH'); video = folder / 'walkthrough.mp4'; _encode(files['WALKTHROUGH'], job['outputs'][i]['fps'], video); files['WALKTHROUGH'] = video; report['durationSeconds'] = round(len(job['outputs'][i]['frames']) / job['outputs'][i]['fps'], 1)
+        missing = [m for m, p in files.items() if not p.exists()]
+        if missing: raise RuntimeError(f"The renderer produced no file for {', '.join(missing)}")
+        return files, report
+    finally:
+        _PROGRESS.pop(job_id, None); _CANCELLED.discard(job_id)
+        if proc: _RUNNING.pop(job_id or str(proc.pid), None)
 
 
 def render_scene(payload: dict[str, Any]) -> dict[str, Any]:
-    output_bucket=str(payload['outputBucket']); output_key=str(payload['outputKey'])
-    model=payload.get('model') if isinstance(payload.get('model'),dict) else {}
-    settings=dict(payload.get('settings')) if isinstance(payload.get('settings'),dict) else {}
-    render_mode=str(settings.get('renderMode','STILL')).upper()
-    if render_mode == 'WALKTHROUGH' and not settings.get('path'):
-        path = _default_walkthrough_path(model)
-        if path:
-            settings['path'] = path
-    blender=shutil.which(str(payload.get('blenderExecutable') or os.getenv('BLENDER_EXECUTABLE','blender')))
-    source=payload.get('sourceGlb') if isinstance(payload.get('sourceGlb'),dict) else None
-    mime='video/mp4' if render_mode=='WALKTHROUGH' else 'image/png'
-    data: bytes; mode='FLOORPLAN_FALLBACK'
-    can_build_model = isinstance(model.get('rooms'), list) and bool(model.get('rooms'))
-    has_source = bool(source and source.get('bucket') and source.get('objectKey'))
-    if blender and (has_source or can_build_model):
-        with tempfile.TemporaryDirectory(prefix='pt360-render-') as tmp:
-            tmp_path=Path(tmp); glb=tmp_path/'scene.glb'; out=tmp_path/('walkthrough.mp4' if render_mode=='WALKTHROUGH' else 'render.png'); settings_file=tmp_path/'settings.json'; script=tmp_path/'render.py'
-            if has_source:
-                glb.write_bytes(get_bytes(str(source['bucket']),str(source['objectKey'])))
-            else:
-                generated, _, _ = room_shell_bytes(model)
-                glb.write_bytes(generated)
-            settings_file.write_text(json.dumps(settings)); script.write_text(_blender_script(str(glb),str(out),str(settings_file)))
-            proc=subprocess.run([blender,'--background','--python',str(script)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=int(settings.get('timeoutSeconds',900)))
-            if proc.returncode==0 and out.exists():
-                data=out.read_bytes(); mode='BLENDER_EEVEE'
-            elif render_mode=='WALKTHROUGH':
-                raise RuntimeError('Blender walkthrough render failed: '+proc.stdout.decode('utf-8',errors='ignore')[-3000:])
-            else:
-                data=_raster(model,'PNG')
-    elif render_mode=='WALKTHROUGH':
-        raise RuntimeError('Blender is required for walkthrough MP4 rendering')
-    else:
-        data=_raster(model,'PNG')
-    put_bytes(output_bucket,output_key,data,mime)
-    return {'outputBucket':output_bucket,'outputKey':output_key,'mimeType':mime,'sizeBytes':len(data),'renderMode':mode,'requestedRenderMode':render_mode,'settings':settings}
+    bucket, key = str(payload['outputBucket']), str(payload['outputKey']); model = payload.get('model')
+    if not isinstance(model, dict) or not model.get('rooms'): raise ValueError('This project has no rooms yet. Complete the room outline before rendering.')
+    settings = dict(payload.get('settings') or {}); mode = str(settings.get('renderMode') or 'STILL').upper(); mode = ALIASES.get(mode, mode)
+    if mode not in MODES: raise ValueError(f"Unknown render mode {mode}. Use one of: {', '.join(MODES)}")
+    with tempfile.TemporaryDirectory(prefix='pt360-render-') as tmp:
+        files, report = render_files(model, settings, [mode], Path(tmp), payload.get('resources'), str(payload.get('jobId') or '')); path = files[mode]; data = path.read_bytes()
+    mime = {'.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary'}.get(path.suffix, 'image/png'); put_bytes(bucket, key, data, mime)
+    return {'outputBucket': bucket, 'outputKey': key, 'mimeType': mime, 'sizeBytes': len(data), 'renderMode': mode, 'requestedRenderMode': mode, 'engine': 'BLENDER_CYCLES', 'synthetic': False, 'pathTraced': True, 'report': report, 'settings': {k: v for k, v in settings.items() if k != 'camera'}}

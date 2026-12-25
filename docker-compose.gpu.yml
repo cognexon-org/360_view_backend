@@ -1,0 +1,15 @@
+# Renders on an NVIDIA card. Needs the NVIDIA driver and the NVIDIA Container Toolkit on the host.
+# With the start files: put PT360_GPU=1 in .env.  By hand:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+services:
+  vision:
+    environment:
+      RENDER_DEVICE: ${RENDER_DEVICE:-AUTO}
+      NVIDIA_DRIVER_CAPABILITIES: compute,graphics,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

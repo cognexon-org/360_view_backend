@@ -6,6 +6,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { config } from './config.js';
 import { prisma } from './lib/prisma.js';
+import { withAddress } from './lib/public-address.js';
 import { redis } from './lib/redis.js';
 import { authRoutes } from './routes/auth.js';
 import { organizationRoutes } from './routes/organizations.js';
@@ -34,21 +35,23 @@ await app.register(jwt, { secret: config.JWT_SECRET });
 // Upload-path routes (presign + complete + job polling) get a much larger
 // budget: a single Mode B room legitimately issues hundreds of calls in a
 // burst, and throttling those is what produced the 429 seen in the field.
-const UPLOAD_PATH = /^\/v1\/captures\/[^/]+\/(uploads|assets)|^\/v2\/captures\/[^/]+\/uploads|^\/v1\/jobs\/|^\/v2\/geometry-jobs\//;
+const UPLOAD_PATH = /^\/v1\/captures\/[^/]+\/(uploads|assets)|^\/v2\/captures\/[^/]+\/uploads|^\/v1\/jobs\/|^\/v2\/design-projects\/[^/]+\/renders$|^\/v2\/geometry-jobs\//;
 
 await app.register(rateLimit, {
   max: (request) => (UPLOAD_PATH.test(request.url) ? config.RATE_LIMIT_UPLOAD_MAX : config.RATE_LIMIT_MAX),
   timeWindow: config.RATE_LIMIT_WINDOW,
   keyGenerator: (request) => {
-    const user = (request as { user?: { userId?: string } }).user;
-    return user?.userId ?? request.ip;
+    // This hook runs before the route's own authentication, so request.user is still empty here.
+    const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+    if (token) { try { return (app.jwt.verify(token) as { userId?: string }).userId ?? request.ip; } catch { /* fall through */ } }
+    return request.ip;
   },
   // Never rate-limit health checks; the container orchestrator depends on them.
   allowList: (request) => request.url === '/health' || request.url === '/'
 });
 await app.register(swagger, {
   openapi: {
-    info: { title: 'ProgressionAi / PropertyTour360 API', version: '3.3.0' },
+    info: { title: 'ProgressionAi / PropertyTour360 API', version: '4.0.2' },
     servers: [{ url: 'http://localhost:3000' }]
   }
 });
@@ -64,7 +67,7 @@ app.decorate('authenticate', async function authenticate(request, reply): Promis
 
 app.get('/', async () => ({
   service: 'ProgressionAi / PropertyTour360 API',
-  version: '3.3.0',
+  version: '4.0.2',
   docs: '/docs',
   health: '/health'
 }));
@@ -72,6 +75,9 @@ app.get('/health', async () => {
   await prisma.$queryRaw`SELECT 1`;
   return { status: 'ok', database: 'ok', redis: redis.status };
 });
+
+// As late as preHandler on purpose: a request body arrives on its own events, which would lose the address.
+if (config.LINKS_FOLLOW_REQUEST) app.addHook('preHandler', (request, _reply, done) => withAddress(request.headers, done));
 
 await authRoutes(app);
 await organizationRoutes(app);

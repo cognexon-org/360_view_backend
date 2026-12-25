@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Runs Blender from the `bpy` Python package with the usual command line.
+
+    blender --background --factory-startup --python SCRIPT.py -- ARGS
+
+The Docker image uses this on Intel and AMD machines: the version is pinned to the one the render engine is
+tested with, and it carries the denoiser and the NVIDIA and AMD kernels. There is no such package for ARM
+Linux (Apple Silicon Macs, many small servers), so the image installs the distribution's Blender there.
+To use a full Blender installation instead, set BLENDER_EXECUTABLE.
+"""
+import os
+import runpy
+import sys
+import traceback
+
+import bpy
+
+if '--version' in sys.argv or '--python' not in sys.argv:
+    print('Blender', bpy.app.version_string, flush=True)
+    os._exit(0)
+script = sys.argv[sys.argv.index('--python') + 1]
+sys.path.insert(0, os.path.dirname(os.path.abspath(script)))
+code = 0
+try:
+    runpy.run_path(script, run_name='__main__')
+except SystemExit as stop:
+    code = stop.code if isinstance(stop.code, int) else (0 if stop.code is None else 1)
+except BaseException:
+    traceback.print_exc()
+    code = 3
+# The work is on disk by now. Leave without Python's own shutdown: Blender's threads sometimes keep that
+# waiting for ever, and a render that is finished but never exits would hold up the whole queue.
+sys.stdout.flush()
+sys.stderr.flush()
+os._exit(code)

@@ -59,7 +59,12 @@ const schema = z.object({
   MINIO_BUCKET_PRIVATE: z.string().default('propertytour-private'),
   MINIO_BUCKET_PUBLIC: z.string().default('propertytour-public'),
   MINIO_PUBLIC_BASE_URL: z.string().url().default('http://localhost:9000/propertytour-public'),
+  /** Make file links for the address each request came to, instead of MINIO_PRESIGN_* and MINIO_PUBLIC_BASE_URL. */
+  LINKS_FOLLOW_REQUEST: z.string().default('false').transform((value) => value === 'true'),
   VISION_SERVICE_URL: z.string().url().default('http://localhost:8001'),
+  /** Optional second vision service on a GPU machine that takes only render jobs. */
+  RENDER_SERVICE_URL: z.preprocess((value) => value || undefined, z.string().url().optional()),
+  RENDER_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   VISION_SHARED_SECRET: z.string().min(8),
   API_PORT: z.coerce.number().default(3000),
   RATE_LIMIT_MAX: z.coerce.number().default(1200),

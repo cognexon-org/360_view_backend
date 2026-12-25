@@ -48,12 +48,15 @@ POST /v2/public/design-links/{slug}/approvals
 
 ```http
 POST /v2/design-projects/{projectId}/renders
+POST /v2/design-projects/{projectId}/renders/album
+GET  /v2/design-projects/{projectId}/renders
+PATCH/DELETE /v2/design-projects/{projectId}/renders/{renderId}
 POST /v2/design-projects/{projectId}/exports
 GET  /v2/design-projects/{projectId}/exports
 GET  /v2/exports/{exportId}/download-url
 ```
 
-Example render request:
+See `RENDERING.md` for every mode and setting. Example render request:
 
 ```json
 {

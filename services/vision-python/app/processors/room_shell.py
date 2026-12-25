@@ -221,6 +221,9 @@ def build_room_shell_scene(model: dict[str, Any]) -> tuple[trimesh.Scene, list[d
 
 def room_shell_bytes(model: dict[str, Any]) -> tuple[bytes, list[dict[str, Any]], int]:
     scene, summaries = build_room_shell_scene(model)
+    # Built with (x, z) on the floor and height on the third axis. glTF is Y-up, and the plan's second
+    # axis is Z, so swap the last two axes. Exporting without this laid every model on its side.
+    scene.apply_transform(np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], dtype=float))
     glb = scene.export(file_type="glb")
     if not isinstance(glb, (bytes, bytearray)):
         buffer = BytesIO(); glb.write(buffer); glb = buffer.getvalue()

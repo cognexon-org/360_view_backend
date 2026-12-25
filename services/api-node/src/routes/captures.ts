@@ -11,6 +11,7 @@ import { badRequest, notFound } from '../lib/http.js';
 import { asJson } from '../lib/json.js';
 import { visionQueue } from '../lib/queue.js';
 import { finalizeCaptureAssetUpload } from '../lib/capture-assets.js';
+import { frameRange } from '../lib/panorama-frames.js';
 
 export async function captureRoutes(app: FastifyInstance) {
   app.get('/v1/captures', { preHandler: [app.authenticate] }, async (request) => {
@@ -367,11 +368,7 @@ export async function captureRoutes(app: FastifyInstance) {
         manifestAssetId: z.string().optional()
       }).parse(request.body);
 
-      const expectedRange = body.capturePattern === 'QUICK_CENTRAL_RING'
-        ? { min: 8, max: 12 }
-        : body.capturePattern === 'FULL_TWO_RINGS_WITH_CAPS'
-          ? { min: 18, max: 24 }
-          : { min: 3, max: 80 };
+      const expectedRange = frameRange(body.capturePattern);
       if (body.assetIds.length < expectedRange.min || body.assetIds.length > expectedRange.max) {
         return reply.code(400).send({
           error: 'INVALID_FRAME_COUNT_FOR_CAPTURE_PATTERN',

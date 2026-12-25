@@ -8,7 +8,8 @@ from .processors.panorama import analyze_panorama
 from .processors.privacy import scan_privacy
 from .processors.room_shell import generate_room_shell
 from .processors.exports import export_artifact
-from .processors.render import render_scene
+from .processors.ai_render import ai_render
+from .processors.render import cancel_render, render_progress, render_scene
 from .processors.modeb_pipeline import generate_modeb_geometry, validate_capture_packages, validate_model
 from .processors.stitch import stitch_panorama
 from .processors.registration import estimate_registration
@@ -18,7 +19,7 @@ from .schemas import JobType, ProcessRequest, ProcessResponse
 logging.basicConfig(level=settings.log_level.upper())
 logger = logging.getLogger("propertytour360-vision")
 
-app = FastAPI(title="PropertyTour360 Vision Service", version="3.1.0")
+app = FastAPI(title="PropertyTour360 Vision Service", version="4.0.0")
 
 
 @app.get("/health")
@@ -34,6 +35,25 @@ def register(payload: dict, x_vision_secret: str = Header(default="")) -> dict:
         return estimate_registration(payload)
     except Exception as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/v1/progress/{job_id}")
+def progress(job_id: str, x_vision_secret: str = Header(default="")) -> dict:
+    if x_vision_secret != settings.vision_shared_secret:
+        raise HTTPException(status_code=401, detail="Invalid service secret")
+    state = render_progress(job_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Not running here")
+    return state
+
+
+@app.delete("/v1/progress/{job_id}")
+def cancel(job_id: str, x_vision_secret: str = Header(default="")) -> dict:
+    if x_vision_secret != settings.vision_shared_secret:
+        raise HTTPException(status_code=401, detail="Invalid service secret")
+    if not cancel_render(job_id):
+        raise HTTPException(status_code=404, detail="Not running here")
+    return {"cancelled": True}
 
 
 @app.post("/v1/process", response_model=ProcessResponse)
@@ -58,9 +78,12 @@ def process(request: ProcessRequest, x_vision_secret: str = Header(default="")) 
         elif request.type == JobType.MODEL_QA:
             output = validate_model(request.payload)
         elif request.type in {JobType.EXPORT_PARAMETRIC_SHELL_GLB, JobType.ROOM_SHELL, JobType.SCENE_ASSEMBLE}:
-            output = generate_room_shell(request.payload)
+            # GLB_FULL is the furnished, textured scene; GLB and GLB_LOW stay light parametric shells.
+            output = render_scene({**request.payload, "settings": {"renderMode": "GLB"}}) if request.payload.get("quality") == "GLB_FULL" else generate_room_shell(request.payload)
         elif request.type in {JobType.EXPORT_MODEL, JobType.EXPORT_PLAN, JobType.EXPORT_SCHEDULE}:
             output = export_artifact(request.payload)
+        elif request.type == JobType.AI_RENDER:
+            output = ai_render(request.payload)
         elif request.type in {JobType.RENDER_PREVIEW, JobType.RENDER_FINAL}:
             output = render_scene(request.payload)
         elif request.type == JobType.PROGRESS_INTELLIGENCE:

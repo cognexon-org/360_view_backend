@@ -1,0 +1,46 @@
+# One address for everything: the studio, the backend, and the files the backend links to.
+# Behind a tunnel or another proxy the public address arrives in X-Forwarded-*; directly it is the Host header.
+# File links are signed for that address, so it has to reach the file store unchanged.
+map $http_x_forwarded_host $public_host {
+    default $http_x_forwarded_host;
+    ''      $http_host;
+}
+map $http_x_forwarded_proto $public_scheme {
+    default $http_x_forwarded_proto;
+    ''      $scheme;
+}
+
+server {
+    listen 80;
+    server_tokens off;
+
+    # Look the containers up again every few seconds: they get new addresses when they restart.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    client_max_body_size 0;          # room photos and scan packages
+    proxy_request_buffering off;
+    proxy_buffering off;             # progress events and videos start at once
+    proxy_http_version 1.1;
+    proxy_read_timeout 600s;
+    proxy_send_timeout 600s;
+    proxy_set_header Connection "";
+    proxy_set_header Host $public_host;
+    proxy_set_header X-Forwarded-Host $public_host;
+    proxy_set_header X-Forwarded-Proto $public_scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+    location ~ ^/(${MINIO_BUCKET_PRIVATE}|${MINIO_BUCKET_PUBLIC})/ {
+        set $files http://minio:9000;
+        proxy_pass $files;
+    }
+
+    location ~ ^/(v1|v2|docs|health)(/|$) {
+        set $backend http://api:3000;
+        proxy_pass $backend;
+    }
+
+    location / {
+        set $studio http://studio:3002;
+        proxy_pass $studio;
+    }
+}

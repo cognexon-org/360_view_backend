@@ -9,6 +9,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 from openpyxl import Workbook
 
+from . import plan_drawing
 from ..storage import put_bytes
 
 
@@ -24,36 +25,6 @@ def _bounds(model: dict[str, Any]) -> tuple[float,float,float,float]:
     if not pts: return (0,0,1,1)
     xs=[float(p[0]) for p in pts]; ys=[float(p[1]) for p in pts]
     return min(xs),min(ys),max(xs),max(ys)
-
-
-def _svg(model: dict[str, Any]) -> bytes:
-    minx,miny,maxx,maxy=_bounds(model); scale=110; pad=55
-    width=max(400,int((maxx-minx)*scale+2*pad)); height=max(400,int((maxy-miny)*scale+2*pad))
-    def xy(p): return pad+(float(p[0])-minx)*scale, height-pad-(float(p[1])-miny)*scale
-    chunks=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">', '<rect width="100%" height="100%" fill="white"/>', '<style>text{font-family:Arial,sans-serif}.dim{fill:#475569;font-size:13px}.room{fill:#f7f3ea;stroke:#17233b;stroke-width:7}</style>']
-    for room in _rooms(model):
-        points=room.get("floorPolygon") or []; coords=' '.join(f'{xy(p)[0]:.1f},{xy(p)[1]:.1f}' for p in points)
-        chunks.append(f'<polygon class="room" points="{coords}"/>')
-        cx=sum(float(p[0]) for p in points)/len(points); cy=sum(float(p[1]) for p in points)/len(points)
-        chunks.append(f'<text x="{xy([cx,cy])[0]:.1f}" y="{xy([cx,cy])[1]:.1f}" text-anchor="middle" font-size="18" fill="#17233b">{room.get("name","Room")}</text>')
-        for wall in room.get("walls") or []:
-            start,end=wall.get("start"),wall.get("end")
-            if not (isinstance(start,list) and isinstance(end,list)): continue
-            sx,sy=xy(start); ex,ey=xy(end); length=math.dist([float(start[0]),float(start[1])],[float(end[0]),float(end[1])])
-            chunks.append(f'<text class="dim" x="{(sx+ex)/2:.1f}" y="{(sy+ey)/2-6:.1f}" text-anchor="middle">{length:.2f} m</text>')
-    chunks.append('<text x="24" y="28" font-size="14" fill="#64748b">PropertyTour360 · Designer-confirmed dimensions required for procurement</text></svg>')
-    return ''.join(chunks).encode()
-
-
-def _dxf(model: dict[str, Any]) -> bytes:
-    lines=['0','SECTION','2','ENTITIES']
-    for room in _rooms(model):
-        for wall in room.get('walls') or []:
-            a,b=wall.get('start'),wall.get('end')
-            if not (isinstance(a,list) and isinstance(b,list)): continue
-            lines += ['0','LINE','8',str(room.get('name','ROOM')),'10',str(a[0]),'20',str(a[1]),'30','0','11',str(b[0]),'21',str(b[1]),'31','0']
-    lines += ['0','ENDSEC','0','EOF']
-    return ('\n'.join(lines)+'\n').encode()
 
 
 def _schedule_rows(model: dict[str, Any], schedule: str) -> list[list[Any]]:
@@ -116,35 +87,18 @@ def _xlsx_bytes(rows: list[list[Any]]) -> bytes:
     stream=io.BytesIO(); wb.save(stream); return stream.getvalue()
 
 
-def _raster(model: dict[str, Any], fmt: str) -> bytes:
-    minx,miny,maxx,maxy=_bounds(model); scale=180; pad=90
-    width=max(800,int((maxx-minx)*scale+2*pad)); height=max(800,int((maxy-miny)*scale+2*pad))
-    image=Image.new('RGB',(width,height),'white'); draw=ImageDraw.Draw(image)
-    def xy(p): return pad+(float(p[0])-minx)*scale, height-pad-(float(p[1])-miny)*scale
-    for room in _rooms(model):
-        points=[xy(p) for p in room.get('floorPolygon') or []]
-        if len(points)>=3: draw.polygon(points,fill='#f3efe5',outline='#17233b',width=8)
-        if points:
-            cx=sum(p[0] for p in points)/len(points); cy=sum(p[1] for p in points)/len(points); draw.text((cx,cy),str(room.get('name','Room')),fill='#17233b',anchor='mm')
-    draw.text((24,24),'PropertyTour360 · Draft/confirmed status must accompany this plan',fill='#64748b')
-    stream=io.BytesIO()
-    if fmt=='PDF': image.save(stream,'PDF',resolution=150.0)
-    elif fmt=='JPEG': image.save(stream,'JPEG',quality=92)
-    else: image.save(stream,'PNG')
-    return stream.getvalue()
-
-
 def export_artifact(payload: dict[str, Any]) -> dict[str, Any]:
     model=payload.get('model') if isinstance(payload.get('model'),dict) else {}
     fmt=str(payload.get('format') or 'CANONICAL_JSON').upper()
     output_bucket=str(payload['outputBucket']); output_key=str(payload['outputKey'])
     mime='application/octet-stream'
     if fmt=='CANONICAL_JSON': data=json.dumps(model,indent=2,separators=(',',': ')).encode(); mime='application/json'
-    elif fmt=='SVG': data=_svg(model); mime='image/svg+xml'
-    elif fmt=='DXF': data=_dxf(model); mime='application/dxf'
+    elif fmt=='SVG': data=plan_drawing.svg(model); mime='image/svg+xml'
+    elif fmt=='DXF': data=plan_drawing.dxf(model); mime='application/dxf'
     elif fmt in {'CSV','BOQ_CSV','DOOR_WINDOW_SCHEDULE','MATERIAL_SCHEDULE'}: data=_csv_bytes(_schedule_rows(model,fmt)); mime='text/csv'
     elif fmt in {'XLSX','BOQ_XLSX'}: data=_xlsx_bytes(_schedule_rows(model,fmt)); mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    elif fmt in {'PNG','JPEG','PDF'}: data=_raster(model,fmt); mime={'PNG':'image/png','JPEG':'image/jpeg','PDF':'application/pdf'}[fmt]
+    elif fmt=='PDF': data=plan_drawing.pdf(model,str(payload.get('title') or 'Floor plan')); mime='application/pdf'
+    elif fmt in {'PNG','JPEG'}: data=plan_drawing.raster(model,fmt); mime={'PNG':'image/png','JPEG':'image/jpeg'}[fmt]
     elif fmt=='MEASUREMENT_REPORT':
         rows=[['room','measurement_id','label','value_m','method','tolerance_m','verified','residual_m']]
         for room in _rooms(model):

@@ -1,0 +1,631 @@
+{
+ "sofa": {
+  "width": 2.288,
+  "depth": 0.9826,
+  "height": 0.9649,
+  "triangles": 50580,
+  "bytes": 1273688,
+  "lods": {
+   "medium": {
+    "triangles": 15190,
+    "bytes": 430600
+   },
+   "low": {
+    "triangles": 8124,
+    "bytes": 255360
+   }
+  }
+ },
+ "sectional_sofa": {
+  "width": 2.8763,
+  "depth": 1.5621,
+  "height": 0.9649,
+  "triangles": 47204,
+  "bytes": 1196800,
+  "lods": {
+   "medium": {
+    "triangles": 15448,
+    "bytes": 438396
+   },
+   "low": {
+    "triangles": 8532,
+    "bytes": 267904
+   }
+  }
+ },
+ "chair": {
+  "width": 0.7084,
+  "depth": 0.7126,
+  "height": 0.7868,
+  "triangles": 9256,
+  "bytes": 264192,
+  "lods": {
+   "medium": {
+    "triangles": 9256,
+    "bytes": 264192
+   },
+   "low": {
+    "triangles": 4808,
+    "bytes": 142044
+   }
+  }
+ },
+ "accent_chair": {
+  "width": 0.722,
+  "depth": 0.7431,
+  "height": 0.8929,
+  "triangles": 12768,
+  "bytes": 336040,
+  "lods": {
+   "medium": {
+    "triangles": 12768,
+    "bytes": 336040
+   },
+   "low": {
+    "triangles": 5508,
+    "bytes": 159552
+   }
+  }
+ },
+ "bar_stool": {
+  "width": 0.4185,
+  "depth": 0.4209,
+  "height": 1.004,
+  "triangles": 3048,
+  "bytes": 90400,
+  "lods": {
+   "medium": {
+    "triangles": 3048,
+    "bytes": 90400
+   },
+   "low": {
+    "triangles": 3048,
+    "bytes": 90400
+   }
+  }
+ },
+ "dining_chair": {
+  "width": 0.4623,
+  "depth": 0.5124,
+  "height": 0.8444,
+  "triangles": 5580,
+  "bytes": 146888,
+  "lods": {
+   "medium": {
+    "triangles": 5580,
+    "bytes": 146888
+   },
+   "low": {
+    "triangles": 4562,
+    "bytes": 123084
+   }
+  }
+ },
+ "task_chair": {
+  "width": 0.5657,
+  "depth": 0.5812,
+  "height": 1.0718,
+  "triangles": 12600,
+  "bytes": 354100,
+  "lods": {
+   "medium": {
+    "triangles": 12600,
+    "bytes": 354100
+   },
+   "low": {
+    "triangles": 7117,
+    "bytes": 219048
+   }
+  }
+ },
+ "coffee_table": {
+  "width": 1.14,
+  "depth": 1.14,
+  "height": 0.53,
+  "triangles": 4592,
+  "bytes": 187708,
+  "lods": {
+   "medium": {
+    "triangles": 4592,
+    "bytes": 187708
+   },
+   "low": {
+    "triangles": 4530,
+    "bytes": 186172
+   }
+  }
+ },
+ "dining_table": {
+  "width": 1.8,
+  "depth": 0.95,
+  "height": 0.8467,
+  "triangles": 3088,
+  "bytes": 95340,
+  "lods": {
+   "medium": {
+    "triangles": 3088,
+    "bytes": 95340
+   },
+   "low": {
+    "triangles": 3088,
+    "bytes": 95340
+   }
+  }
+ },
+ "round_dining_table": {
+  "width": 1.3,
+  "depth": 1.3,
+  "height": 0.72,
+  "triangles": 2448,
+  "bytes": 76660,
+  "lods": {
+   "medium": {
+    "triangles": 2448,
+    "bytes": 76660
+   },
+   "low": {
+    "triangles": 2448,
+    "bytes": 76660
+   }
+  }
+ },
+ "side_table": {
+  "width": 0.5,
+  "depth": 0.5,
+  "height": 0.552,
+  "triangles": 2272,
+  "bytes": 65676,
+  "lods": {
+   "medium": {
+    "triangles": 2272,
+    "bytes": 65676
+   },
+   "low": {
+    "triangles": 2272,
+    "bytes": 65676
+   }
+  }
+ },
+ "desk": {
+  "width": 1.1,
+  "depth": 0.55,
+  "height": 0.7332,
+  "triangles": 1632,
+  "bytes": 56076,
+  "lods": {
+   "medium": {
+    "triangles": 1632,
+    "bytes": 56076
+   },
+   "low": {
+    "triangles": 1632,
+    "bytes": 56076
+   }
+  }
+ },
+ "bed": {
+  "width": 2.0011,
+  "depth": 2.1723,
+  "height": 1.1287,
+  "triangles": 102164,
+  "bytes": 2516460,
+  "lods": {
+   "medium": {
+    "triangles": 17428,
+    "bytes": 492204
+   },
+   "low": {
+    "triangles": 11322,
+    "bytes": 342756
+   }
+  }
+ },
+ "king_bed": {
+  "width": 2.0011,
+  "depth": 2.1723,
+  "height": 1.1287,
+  "triangles": 102164,
+  "bytes": 2516460,
+  "lods": {
+   "medium": {
+    "triangles": 17428,
+    "bytes": 492204
+   },
+   "low": {
+    "triangles": 11322,
+    "bytes": 342756
+   }
+  }
+ },
+ "bed_queen": {
+  "width": 1.7211,
+  "depth": 2.1726,
+  "height": 1.1284,
+  "triangles": 100712,
+  "bytes": 2480228,
+  "lods": {
+   "medium": {
+    "triangles": 17142,
+    "bytes": 483860
+   },
+   "low": {
+    "triangles": 10942,
+    "bytes": 332252
+   }
+  }
+ },
+ "bed_single": {
+  "width": 1.0611,
+  "depth": 2.1726,
+  "height": 1.1284,
+  "triangles": 91644,
+  "bytes": 2238568,
+  "lods": {
+   "medium": {
+    "triangles": 15972,
+    "bytes": 443476
+   },
+   "low": {
+    "triangles": 9116,
+    "bytes": 276508
+   }
+  }
+ },
+ "wardrobe": {
+  "width": 1.86,
+  "depth": 0.6495,
+  "height": 2.25,
+  "triangles": 3576,
+  "bytes": 126748,
+  "lods": {
+   "medium": {
+    "triangles": 3576,
+    "bytes": 126748
+   },
+   "low": {
+    "triangles": 3576,
+    "bytes": 126748
+   }
+  }
+ },
+ "wardrobe_2door": {
+  "width": 1.0,
+  "depth": 0.6495,
+  "height": 2.1,
+  "triangles": 1848,
+  "bytes": 67204,
+  "lods": {
+   "medium": {
+    "triangles": 1848,
+    "bytes": 67204
+   },
+   "low": {
+    "triangles": 1848,
+    "bytes": 67204
+   }
+  }
+ },
+ "nightstand": {
+  "width": 0.5,
+  "depth": 0.447,
+  "height": 0.5206,
+  "triangles": 1656,
+  "bytes": 62008,
+  "lods": {
+   "medium": {
+    "triangles": 1656,
+    "bytes": 62008
+   },
+   "low": {
+    "triangles": 1656,
+    "bytes": 62008
+   }
+  }
+ },
+ "console": {
+  "width": 1.0,
+  "depth": 0.368,
+  "height": 0.78,
+  "triangles": 2748,
+  "bytes": 99936,
+  "lods": {
+   "medium": {
+    "triangles": 2748,
+    "bytes": 99936
+   },
+   "low": {
+    "triangles": 2748,
+    "bytes": 99936
+   }
+  }
+ },
+ "tv_unit": {
+  "width": 2.05,
+  "depth": 0.42,
+  "height": 1.4297,
+  "triangles": 11244,
+  "bytes": 369748,
+  "lods": {
+   "medium": {
+    "triangles": 11244,
+    "bytes": 369748
+   },
+   "low": {
+    "triangles": 11244,
+    "bytes": 371668
+   }
+  }
+ },
+ "media_console": {
+  "width": 1.8,
+  "depth": 0.42,
+  "height": 0.7041,
+  "triangles": 10532,
+  "bytes": 343144,
+  "lods": {
+   "medium": {
+    "triangles": 10532,
+    "bytes": 343144
+   },
+   "low": {
+    "triangles": 10150,
+    "bytes": 343700
+   }
+  }
+ },
+ "kitchen_counter": {
+  "width": 1.9,
+  "depth": 0.64,
+  "height": 1.2714,
+  "triangles": 5788,
+  "bytes": 191980,
+  "lods": {
+   "medium": {
+    "triangles": 5788,
+    "bytes": 191980
+   },
+   "low": {
+    "triangles": 5412,
+    "bytes": 182876
+   }
+  }
+ },
+ "kitchen_counter_short": {
+  "width": 1.3,
+  "depth": 0.64,
+  "height": 0.9,
+  "triangles": 1956,
+  "bytes": 71928,
+  "lods": {
+   "medium": {
+    "triangles": 1956,
+    "bytes": 71928
+   },
+   "low": {
+    "triangles": 1956,
+    "bytes": 71928
+   }
+  }
+ },
+ "kitchen_island": {
+  "width": 1.88,
+  "depth": 0.99,
+  "height": 1.025,
+  "triangles": 7892,
+  "bytes": 265372,
+  "lods": {
+   "medium": {
+    "triangles": 7892,
+    "bytes": 265372
+   },
+   "low": {
+    "triangles": 7832,
+    "bytes": 264468
+   }
+  }
+ },
+ "fridge": {
+  "width": 0.72,
+  "depth": 0.746,
+  "height": 1.84,
+  "triangles": 1896,
+  "bytes": 64816,
+  "lods": {
+   "medium": {
+    "triangles": 1896,
+    "bytes": 64816
+   },
+   "low": {
+    "triangles": 1896,
+    "bytes": 64816
+   }
+  }
+ },
+ "vanity": {
+  "width": 1.22,
+  "depth": 0.539,
+  "height": 1.352,
+  "triangles": 10916,
+  "bytes": 335208,
+  "lods": {
+   "medium": {
+    "triangles": 10916,
+    "bytes": 335208
+   },
+   "low": {
+    "triangles": 7702,
+    "bytes": 252356
+   }
+  }
+ },
+ "wc": {
+  "width": 0.4,
+  "depth": 0.6821,
+  "height": 0.828,
+  "triangles": 7124,
+  "bytes": 201492,
+  "lods": {
+   "medium": {
+    "triangles": 7124,
+    "bytes": 201492
+   },
+   "low": {
+    "triangles": 4908,
+    "bytes": 143332
+   }
+  }
+ },
+ "shower": {
+  "width": 0.9,
+  "depth": 0.935,
+  "height": 2.0,
+  "triangles": 3100,
+  "bytes": 101652,
+  "lods": {
+   "medium": {
+    "triangles": 3100,
+    "bytes": 101652
+   },
+   "low": {
+    "triangles": 3100,
+    "bytes": 101652
+   }
+  }
+ },
+ "freestanding_tub": {
+  "width": 1.68,
+  "depth": 0.81,
+  "height": 0.897,
+  "triangles": 4408,
+  "bytes": 127428,
+  "lods": {
+   "medium": {
+    "triangles": 4408,
+    "bytes": 127428
+   },
+   "low": {
+    "triangles": 4408,
+    "bytes": 127428
+   }
+  }
+ },
+ "plant": {
+  "width": 0.5093,
+  "depth": 0.5592,
+  "height": 1.4628,
+  "triangles": 7004,
+  "bytes": 240076,
+  "lods": {
+   "medium": {
+    "triangles": 7004,
+    "bytes": 240076
+   },
+   "low": {
+    "triangles": 5336,
+    "bytes": 178004
+   }
+  }
+ },
+ "plant_palm": {
+  "width": 0.8656,
+  "depth": 0.8687,
+  "height": 1.5442,
+  "triangles": 23920,
+  "bytes": 975364,
+  "lods": {
+   "medium": {
+    "triangles": 20132,
+    "bytes": 833528
+   },
+   "low": {
+    "triangles": 20104,
+    "bytes": 832912
+   }
+  }
+ },
+ "plant_snake": {
+  "width": 0.6774,
+  "depth": 0.7334,
+  "height": 1.1338,
+  "triangles": 6720,
+  "bytes": 223500,
+  "lods": {
+   "medium": {
+    "triangles": 6720,
+    "bytes": 223500
+   },
+   "low": {
+    "triangles": 6466,
+    "bytes": 219380
+   }
+  }
+ },
+ "lamp": {
+  "width": 1.02,
+  "depth": 0.34,
+  "height": 1.812,
+  "triangles": 3400,
+  "bytes": 102112,
+  "lods": {
+   "medium": {
+    "triangles": 3400,
+    "bytes": 102112
+   },
+   "low": {
+    "triangles": 3400,
+    "bytes": 102112
+   }
+  }
+ },
+ "floor_lamp": {
+  "width": 0.42,
+  "depth": 0.42,
+  "height": 1.61,
+  "triangles": 1904,
+  "bytes": 63612,
+  "lods": {
+   "medium": {
+    "triangles": 1904,
+    "bytes": 63612
+   },
+   "low": {
+    "triangles": 1904,
+    "bytes": 63612
+   }
+  }
+ },
+ "table_lamp": {
+  "width": 0.33,
+  "depth": 0.33,
+  "height": 0.485,
+  "triangles": 1808,
+  "bytes": 64636,
+  "lods": {
+   "medium": {
+    "triangles": 1808,
+    "bytes": 64636
+   },
+   "low": {
+    "triangles": 1808,
+    "bytes": 64636
+   }
+  }
+ },
+ "pendant_light": {
+  "width": 0.53,
+  "depth": 0.53,
+  "height": 0.975,
+  "triangles": 2544,
+  "bytes": 83576,
+  "lods": {
+   "medium": {
+    "triangles": 2544,
+    "bytes": 83576
+   },
+   "low": {
+    "triangles": 2544,
+    "bytes": 83576
+   }
+  }
+ }
+}

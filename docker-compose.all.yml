@@ -1,0 +1,64 @@
+# Everything on one address: studio, backend, files. For testing on your own computer or a small server.
+#
+#   Easiest:   start.bat on Windows, or   bash start.sh   on Mac and Linux
+#   By hand:   docker compose -f docker-compose.yml -f docker-compose.all.yml up -d --build
+#
+# Only one port is opened (PT360_PORT, normally 8088). The database, the queue and the file store stay inside Docker.
+name: pt360
+
+services:
+  cockroach:
+    ports: !reset []
+    restart: unless-stopped
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+  minio:
+    ports: !reset []
+    restart: unless-stopped
+  vision:
+    ports: !reset []
+    restart: unless-stopped
+  api:
+    ports: !reset []
+    environment:
+      # File links are made for whatever address people open, so nothing has to be configured for phones.
+      LINKS_FOLLOW_REQUEST: "true"
+    restart: unless-stopped
+  worker:
+    restart: unless-stopped
+
+  studio:
+    build:
+      context: ${STUDIO_FOLDER:-../Designer_Studio-main}
+      args:
+        NEXT_PUBLIC_API_BASE_URL: same-origin
+    environment:
+      PORT: 3002
+      HOSTNAME: 0.0.0.0
+    restart: unless-stopped
+
+  gateway:
+    image: nginx:stable-alpine
+    environment:
+      MINIO_BUCKET_PRIVATE: ${MINIO_BUCKET_PRIVATE}
+      MINIO_BUCKET_PUBLIC: ${MINIO_BUCKET_PUBLIC}
+    volumes:
+      - ./deploy/gateway.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "${PT360_PORT:-8088}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+      studio:
+        condition: service_started
+    restart: unless-stopped
+
+  # A free public https link that works while this runs. Started only by  start.sh share  or  share.bat
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [share]
+    command: tunnel --no-autoupdate --url http://gateway:80
+    depends_on:
+      - gateway
+    restart: unless-stopped

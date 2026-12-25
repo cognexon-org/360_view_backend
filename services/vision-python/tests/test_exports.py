@@ -1,4 +1,4 @@
-from app.processors import exports
+from app.processors import exports, render
 
 MODEL = {
     "rooms": [{
@@ -30,12 +30,9 @@ def test_model_qa_blocks_invalid_opening():
     assert any(issue["code"] == "OPENING_OUTSIDE_WALL" for issue in report["issues"])
 
 
-def test_render_falls_back_without_blender(monkeypatch):
-    from app.processors import render
-    written = {}
-    monkeypatch.setattr(render.shutil, 'which', lambda _name: None)
-    monkeypatch.setattr(render, 'put_bytes', lambda bucket, key, data, mime: written.update({'data':data,'mime':mime}))
-    result = render.render_scene({'model':MODEL,'outputBucket':'private','outputKey':'render.png','settings':{'width':800,'height':600}})
-    assert result['renderMode'] == 'FLOORPLAN_FALLBACK'
-    assert result['mimeType'] == 'image/png'
-    assert written['data'].startswith(b'\x89PNG')
+def test_render_without_blender_says_so_instead_of_returning_a_floor_plan(monkeypatch):
+    import pytest
+    monkeypatch.setattr(render.shutil, "which", lambda _: None)
+    monkeypatch.setattr(render, "put_bytes", lambda *a: pytest.fail("nothing should be stored"))
+    with pytest.raises(RuntimeError, match="Blender is not installed"):
+        render.render_scene({"model": MODEL, "settings": {"width": 800, "height": 600}, "outputBucket": "b", "outputKey": "k.png"})
