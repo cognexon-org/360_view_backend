@@ -6,7 +6,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { config } from './config.js';
 import { prisma } from './lib/prisma.js';
-import { withAddress } from './lib/public-address.js';
+import { followAddress, withAddress } from './lib/public-address.js';
 import { redis } from './lib/redis.js';
 import { authRoutes } from './routes/auth.js';
 import { organizationRoutes } from './routes/organizations.js';
@@ -51,7 +51,7 @@ await app.register(rateLimit, {
 });
 await app.register(swagger, {
   openapi: {
-    info: { title: 'ProgressionAi / PropertyTour360 API', version: '4.0.2' },
+    info: { title: 'ProgressionAi / PropertyTour360 API', version: '4.0.3' },
     servers: [{ url: 'http://localhost:3000' }]
   }
 });
@@ -67,7 +67,7 @@ app.decorate('authenticate', async function authenticate(request, reply): Promis
 
 app.get('/', async () => ({
   service: 'ProgressionAi / PropertyTour360 API',
-  version: '4.0.2',
+  version: '4.0.3',
   docs: '/docs',
   health: '/health'
 }));
@@ -76,8 +76,16 @@ app.get('/health', async () => {
   return { status: 'ok', database: 'ok', redis: redis.status };
 });
 
-// As late as preHandler on purpose: a request body arrives on its own events, which would lose the address.
-if (config.LINKS_FOLLOW_REQUEST) app.addHook('preHandler', (request, _reply, done) => withAddress(request.headers, done));
+if (config.LINKS_FOLLOW_REQUEST) {
+  // As late as preHandler on purpose: a request body arrives on its own events, which would lose the address.
+  app.addHook('preHandler', (request, _reply, done) => withAddress(request.headers, done));
+  // Publishing a tour answers with a link made from MINIO_PUBLIC_BASE_URL. tours.ts is one of the protected
+  // panorama files, so the link is pointed at the caller's address here instead.
+  app.addHook('preSerialization', async (_request, _reply, payload) => {
+    if (!payload || typeof payload !== 'object' || !('manifestUrl' in payload)) return payload;
+    return { ...payload, manifestUrl: followAddress(payload.manifestUrl, config.MINIO_BUCKET_PUBLIC) };
+  });
+}
 
 await authRoutes(app);
 await organizationRoutes(app);

@@ -310,3 +310,9 @@ def test_pipeline_builds_a_room_from_a_capture_package(monkeypatch):
         "DENSITY_RASTER_MANHATTAN",
         "ORIENTED_BOUNDING_BOX_FALLBACK",
     }
+
+
+def test_every_opening_button_in_the_app_becomes_a_proposal():
+    marks = "\n".join(json.dumps({"id": kind, "type": kind}) for kind in ("DOOR", "WINDOW", "OPEN_PASSAGE", "WALL_CORNER"))
+    package = modeb_pipeline.CapturePackage("asset", "room", {}, {}, {"operator-markups.jsonl": marks.encode()}, True, [])
+    assert [item["type"] for item in modeb_pipeline._operator_opening_proposals(package)] == ["DOOR", "WINDOW", "OPENING"]

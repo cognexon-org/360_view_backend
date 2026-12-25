@@ -427,11 +427,11 @@ def _operator_opening_proposals(package: CapturePackage) -> list[dict[str, Any]]
     proposals = []
     for markup in _jsonl(_find(package.files, "operator-markups.jsonl")):
         kind = str(markup.get("type") or "").upper()
-        if kind not in {"DOOR", "WINDOW", "OPENING", "PASSAGE"}:
+        if kind not in {"DOOR", "WINDOW", "OPENING", "PASSAGE", "OPEN_PASSAGE"}:  # the app's button sends OPEN_PASSAGE
             continue
         proposals.append({
             "id": str(markup.get("id") or f"proposal-{len(proposals)+1}"),
-            "type": "OPENING" if kind in {"PASSAGE", "OPENING"} else kind,
+            "type": kind if kind in {"DOOR", "WINDOW"} else "OPENING",
             "placementStatus": "UNPLACED", "confidence": 0.45,
             "source": "OPERATOR_MARKUP", "evidenceRefs": [package.asset_id],
             "cameraTranslationM": markup.get("cameraTranslationM"), "capturedAtEpochMs": markup.get("capturedAtEpochMs")

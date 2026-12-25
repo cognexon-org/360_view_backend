@@ -1,3 +1,9 @@
+# Backend 4.0.3
+
+- Publishing a tour answers with a link the phone can open. It always said `localhost:9000`.
+- "Passage" marks from the AR scan reach the designer as opening proposals. They were ignored, because the app calls them `OPEN_PASSAGE`.
+- GitHub's check no longer stops at `prisma validate`, which needs an address to be set.
+
 # Backend 4.0.2
 
 - The start files use the newest studio they find and show which folder that is. With an older copy in the same place, such as a fresh download from GitHub, 4.0.1 could start the old studio.

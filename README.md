@@ -1,4 +1,4 @@
-# PropertyTour360 Unified Backend v4.0.2
+# PropertyTour360 Unified Backend v4.0.3
 
 Unified backend source release for:
 
@@ -164,4 +164,4 @@ The canonical model remains authoritative. Sensor-derived point clouds, planes, 
 
 ## Validation
 
-Version 4.0.2: 70 vision tests and 32 API tests pass. The Docker set-up was run with `start.sh` and `run.ps1`: phone sign-in, scan upload, 3D draft, 360 stitching, render, share and client approval, over a Wi-Fi address and as a visitor on a public https address. Stand-ins replaced what could not be downloaded there: CockroachDB, MinIO, Prisma's engines and the Cloudflare tunnel. Not run: a graphics card, ARM hardware. See `RELEASE_NOTES_v4.0.md`.
+Version 4.0.3: 71 vision tests and 32 API tests pass. The Docker set-up was run with `start.sh` and `run.ps1`: phone sign-in, scan upload, 3D draft, 360 stitching, render, share and client approval, over a Wi-Fi address and as a visitor on a public https address. Stand-ins replaced what could not be downloaded there: CockroachDB, MinIO, Prisma's engines and the Cloudflare tunnel. Not run: a graphics card, ARM hardware. See `RELEASE_NOTES_v4.0.md`.

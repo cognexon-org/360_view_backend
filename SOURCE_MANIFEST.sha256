@@ -1,7 +1,7 @@
 bd710890211e06e5af9dd41754a70add4c6a3aa176ff2e8863156828349b1a9e  ./.dockerignore
 81a7726bb4fe25fff36f4833bb378a3cba98b5e78caf7bd9ffb7291f46621086  ./.env.example
 0a9c419ef0e4a58f3aef5bf80401ec4668e044d570bfdf05c30325e21a14e139  ./.gitattributes
-781c83b9f5e0d848bbfda6bafdd5fd5893c702b774fd2eae5cb3add45007d965  ./.github/workflows/ci.yml
+c45347e6a4bea4da2e430e5913d60a1416b7b7bf46a21523b6ce3090041c7966  ./.github/workflows/ci.yml
 9aaba827b54a75cfa55c433459e7d99fa06f2a125ae5e9ab2aa75de22ff3bfde  ./.gitignore
 1d51438ce797fc326168dae93cf985b3c2cc3c58a245853a7475cfee2a7b3f1e  ./ANDROID_V3_1_BACKEND_CONTRACT.md
 f006ee46b20612aca0fa2de078b9a522e827c30ace0277d6a390d066e3086425  ./CHANGES_MODE_A_STITCHING_v2_2.md
@@ -12,8 +12,8 @@ cdb99848c776c5400c2e84f926a0956a350d9ae6acb99ff818fd08c61b1a8d87  ./MODE_A_PRESE
 af645b4764fc46954ebedca328d488f8475e0afa762295159b7da231ebc079e6  ./MODE_B_BACKEND_IMPLEMENTATION_MATRIX.md
 862a600f8dc423b0db6ed7b84dfb1c1efde4ddfb32b9d4b37fb2f08a0e6a72ab  ./MODE_B_FIXES_v3_2.md
 3a0a0205316208a2d1cbd93515ab99ea88f0321e84ad239f0b247b3403458927  ./Makefile
-0941760a9cfc37639b6f1215e67a214fbf56a1af84dd2e9c9e6a70d570509f36  ./README.md
-499f2bfa6e4f06a749d7ab2e5e10731dff766d8668615c76f0d8e031f226f14f  ./RELEASE_NOTES_v4.0.md
+07f270f41d99900e851a420e759885dd384461244f4340d44b4f3f79ca53f792  ./README.md
+531ec0001b9dc9e4ada4cdae28b3a51bb2cc3efdd5769f0de893f27964dfd98e  ./RELEASE_NOTES_v4.0.md
 f5d11329c5c73568a2294dfa78086e2185ed522dce77b066ad76289d0642931d  ./RELEASE_VALIDATION.md
 10a8d38734391afad0ccd4c5f0d492903d9f42cf9b64ab8b989a231579b141e6  ./START-HERE.md
 a8f67cc5199cbc7684019d98ea1e4d581ad4f8c895f0e1ba428e008516023adc  ./deploy/gateway.conf.template
@@ -31,15 +31,15 @@ ffba14447dbea15efb8fdfbbffbc58274c16b2252a5d1ae7564d610c6acca43f  ./docs/MODE_B_
 518c4dfc26932a08477b25db5bf573ff0e6315a1c5279c856e63d2c48324ca5d  ./examples/design-model.json
 310bf44e7942888f27037cec8f6e9ae373a13e7c3e4831003ff5ffae5774a98b  ./modeb_layout_viewer.html
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./npx
-bb55697b15fd6eab112855bedbb103a555cfd351d9e2cdf03cd923bfe6e88c16  ./package.json
-5f4b6854356070e7cccc0a428435b96c57e37564d15ee108d600a76a958bd649  ./release-manifest.json
+b41dbff3665a5a3411cd9119c7e1cf9911b0ad5b3c194c2548f98ee555c8f2ab  ./package.json
+d3a4c86a8603072736fcd2f398c0a589bcc87c5b5f36591415419bf7e98300cc  ./release-manifest.json
 06b635fc613698ee122c974750c9915ac3fa0d52ee7576e74c1940bd8063ae53  ./scripts/android-v3.1-smoke.md
 fc0feced5c0ccbb3e9c44e1a63bc38bcbbdc24e4af412afedf12b92c92b2e3df  ./scripts/export-pg-dump.ps1
 6f6047b533c4eade96a48c108d2fd91a962d327fb52108f6d3cadae676b80971  ./scripts/export-pg-dump.sh
 3938d3b83607f62f92f213ac890f31cebed15c7b47af457a1b44997a58793421  ./scripts/smoke-test.sh
 2979ac7d5d92a549f40c89fea50aadd879a8107840e47c117fdea7bcd6c367da  ./services/api-node/Dockerfile
-9900bad83f866b468effbb07c41155b0c2bda0dce72f5a6ce6da7b66ec0a1fa5  ./services/api-node/package-lock.json
-b6b94b55c222b79a15ecff2487929dbce0405b96325b01b5cc6b54106a79495a  ./services/api-node/package.json
+4b39e8c655c204aa78e81a6b2417810bcdabff8273505e44df07ef7b1a491821  ./services/api-node/package-lock.json
+82beec63b272de964caf9f8651cf57936568689593d5ee321e8e1e732bdf92fb  ./services/api-node/package.json
 098d964cba555e9231b36b4a771ea01bcfecad80b22336e7d98f6b9e42cc0e73  ./services/api-node/prisma/migrations/20260911_ai_progress_intelligence/migration.sql
 9cddd5778b336814a6a6be9bda215228b26c8768f98ae58535b56eb8fa5c8994  ./services/api-node/prisma/migrations/20260911_capture_reliability/migration.sql
 76287dedffb22f4b7c5dcb569a70f048ba1fad7038ed6d92c25a097fdabc2ebd  ./services/api-node/prisma/migrations/20260911_issue_verification_reports/migration.sql
@@ -94,7 +94,7 @@ c039b34d500f56b8551bb0eeb1096178392cd48e3453e0b4fba939bae908d9cf  ./services/api
 45558cd19c053b45005cc5900f79edb91ee289ca514d1a0f04fcc8847d9d2045  ./services/api-node/src/routes/public.ts
 7e1a6453a9d754e5329103a59b727bf0b4060d4c97d55e57ceab4799ba4746dd  ./services/api-node/src/routes/tours.ts
 162eddde1a73834c0b81b2288c520e0b40e0f860a188126fb66d7b46e55d1109  ./services/api-node/src/routes/uploads.ts
-e18c367e75f6842fbcbc224f3db1ddaee4a5bef4724ddd460ff2886a59563d2d  ./services/api-node/src/server.ts
+3d818de69dbe81c6509be49116face09e35b876afd7d286989080ab6d3854917  ./services/api-node/src/server.ts
 ea07144614859e938e0f002389b56cc808de43336487ea156d667c03e6fafbad  ./services/api-node/src/types/fastify.d.ts
 130ba35d2d5a18b87bae45496d2a0850b0d2514ddc62a64bc77ae9c38c1aecc9  ./services/api-node/src/worker.ts
 9b6a7cabcf1715b58dd9903d3a98e417df3edbe3d9627f5a3b50953a020408eb  ./services/api-node/tsconfig.json
@@ -287,7 +287,7 @@ f93b19b9e37a2755b6fb3025869aba3639cf58d10a8af8440cc3850776317aeb  ./services/vis
 68a565c3daff670e0ea6f487018fd39320e17867e5b4e92c54bd55f534ad4b92  ./services/vision-python/app/processors/exports.py
 c6b11517d97dd6b98c1a02827452004365fb2e2ddf7cce36e5371617859aa74a  ./services/vision-python/app/processors/floorplan.py
 a08d5244b48a08ccca6885e3f677959306d8d9da369be6b5635f10681ce432ab  ./services/vision-python/app/processors/modeb_geometry.py
-caccf8fefa34dbaee4b085478677f150079daba23ed3d9ea9fd6bee3144bff37  ./services/vision-python/app/processors/modeb_pipeline.py
+6a03ab707de6774754fb43e37b5bea1784a8b5b9ace13db32be0748f038bf045  ./services/vision-python/app/processors/modeb_pipeline.py
 7b01c5bd7915c649e7bca0213b50f517097e683a3ca98778765bdbd71ef60977  ./services/vision-python/app/processors/panorama.py
 0a5121c4aca434971e937c69de2c0f8f7ceea2b3d99a2a77675e0616de3b8e0c  ./services/vision-python/app/processors/plan_drawing.py
 f3b48eae58b3c31dfcbe669de7efa69bb473d85b25ecce9e161a425ba1ff0f7e  ./services/vision-python/app/processors/privacy.py
@@ -310,7 +310,7 @@ baf152cbfdfb472526dfcb214bc03e403ccd9e49cb3699f7e2d83feba2f1ebec  ./services/vis
 37cf7d73ccb1490cf55b1dfd60879d78fab0bd0910d97469f96c7d144e93355d  ./services/vision-python/tests/test_ai_render.py
 a12368d3b5288abd25bbbe438035a572af76cd9a397f874c9f4b7776e604c63f  ./services/vision-python/tests/test_capture_validation.py
 b72c26f512af741a8b5529975cc8ca1ea87d389332bbe192ade25887254888fe  ./services/vision-python/tests/test_exports.py
-721255a80727f27ae6fc40b74ce3ea685dae76eb4b8ece6be682948b2b115aa7  ./services/vision-python/tests/test_modeb_floorplan.py
+392da69a50b574be5bd1f23d2a58ea80e961fed0120b878bd39708c554853ecb  ./services/vision-python/tests/test_modeb_floorplan.py
 1343f7f6fc8ea4cbc6a8d19cbc9c655c0ed0c7c4c2a71615618b1e7734b3cb2d  ./services/vision-python/tests/test_modeb_geometry.py
 a86182f1d7f18f905d644751b79e8c90a0145f1a9d068fdc403f8994285ab883  ./services/vision-python/tests/test_progress_intelligence.py
 d2fcb27464eede0c128083bac7dea51660e1bcd2d25217921ca73018ba6e7919  ./services/vision-python/tests/test_registration.py
